@@ -1,0 +1,436 @@
+# Rancangan Sistem Kalender Akademis Kolaboratif
+
+## 1. Gambaran Umum
+
+Kalender Akademis Kolaboratif merupakan aplikasi mobile berbasis Flutter yang dirancang untuk membantu mahasiswa mengelola jadwal perkuliahan, tugas, dan aktivitas akademik melalui sistem grup.
+
+Aplikasi menggunakan konsep folder semester sebagai pengelompokan pribadi. Di dalam setiap folder, pengguna dapat memasukkan beberapa grup kecil yang berisi informasi akademik bersama.
+
+Informasi seperti jadwal kuliah, perubahan jadwal, dan tugas dapat dikelola bersama oleh anggota grup. Sementara itu, informasi seperti status penyelesaian tugas, kehadiran, dan catatan absensi tetap bersifat pribadi.
+
+Supabase digunakan sebagai penyimpanan data utama, sedangkan SQLite digunakan sebagai cache lokal untuk mempercepat pembukaan halaman.
+
+## 2. Tujuan Aplikasi
+
+1. Menggabungkan jadwal dari beberapa grup dalam satu kalender semester.
+2. Memudahkan anggota grup berbagi dan memperbarui informasi akademik.
+3. Memisahkan informasi kolaboratif dengan informasi pribadi.
+4. Membantu pengguna memantau deadline tugas dan jadwal perkuliahan.
+5. Menyediakan pencatatan kehadiran dan progres tugas secara pribadi.
+
+## 3. Struktur Utama Aplikasi
+
+### 3.1 Akun Pengguna
+
+Setiap pengguna memiliki akun sendiri untuk login dan mengakses data aplikasi.
+
+### 3.2 Folder Semester
+
+Folder semester merupakan tempat pengelompokan grup secara pribadi.
+
+Contoh:
+- Semester 1
+- Semester 2
+- Semester 3
+- Semester 6
+
+Folder hanya dimiliki oleh satu pengguna dan tidak memiliki anggota bersama.
+
+Pengguna dapat membuat, mengubah nama, dan menghapus folder.
+
+### 3.3 Grup Kecil
+
+Setiap folder dapat menampung beberapa grup.
+
+Contoh:
+- Grup Pemrograman Mobile
+- Grup Basis Data
+- Grup Jaringan Komputer
+- Grup Penelitian
+- Grup Teman Kelas
+
+Grup merupakan ruang kolaborasi yang memiliki beberapa anggota.
+
+Satu grup yang sama dapat dimasukkan ke folder semester milik beberapa pengguna. Setiap pengguna bebas menentukan folder tempat grup tersebut ditampilkan.
+
+## 4. Sistem Pengelolaan Grup
+
+Setiap grup memiliki dua jenis peran, yaitu Owner dan Member.
+
+### 4.1 Owner
+
+Owner merupakan pemilik grup yang memiliki hak pengelolaan anggota.
+
+Hak akses:
+- Mengubah informasi grup.
+- Menambahkan dan menghapus anggota.
+- Membuat kode undangan.
+- Memindahkan kepemilikan grup kepada Member lain.
+- Menghapus grup.
+- Menambahkan, mengubah, dan menghapus jadwal.
+- Menambahkan, mengubah, dan menghapus tugas.
+
+### 4.2 Member
+
+Member merupakan anggota grup.
+
+Hak akses:
+- Melihat informasi grup.
+- Melihat daftar anggota.
+- Menambahkan, mengubah, dan menghapus jadwal.
+- Menambahkan, mengubah, dan menghapus tugas.
+
+Member tidak dapat mengelola keanggotaan, memindahkan kepemilikan, atau menghapus grup.
+
+### 4.3 Aturan Kepemilikan Grup
+
+Setiap grup harus memiliki satu Owner.
+
+Jika Owner ingin keluar dari grup, Owner wajib menunjuk salah satu Member sebagai Owner baru terlebih dahulu.
+
+Setelah proses pemindahan kepemilikan berhasil, Owner lama dapat keluar dari grup.
+
+Jika tidak ada Member lain, Owner harus menghapus grup atau tetap menjadi Owner.
+
+### 4.4 Penghapusan Grup
+
+Penghapusan grup oleh Owner berlaku untuk seluruh anggota.
+
+Ketika grup dihapus:
+- Grup tidak lagi dapat diakses oleh seluruh anggota.
+- Grup tidak lagi muncul dalam folder semester anggota.
+- Jadwal dan tugas bersama dari grup tersebut tidak lagi tersedia.
+- Data pribadi pengguna yang berkaitan dengan grup perlu ditangani sesuai kebijakan penghapusan data aplikasi.
+
+Penghapusan harus melalui konfirmasi agar tidak terjadi secara tidak sengaja.
+
+### 4.5 Bergabung dengan Grup
+
+Pengguna dapat bergabung melalui kode undangan yang diberikan oleh anggota yang memiliki hak untuk mengundang.
+
+Untuk versi pertama, sistem tidak menyediakan pencarian grup publik.
+
+## 5. Sistem Kalender
+
+Kalender merupakan fitur utama aplikasi.
+
+### 5.1 Kalender Utama Semester
+
+Kalender utama menampilkan gabungan seluruh jadwal dan aktivitas dari grup yang dimasukkan ke folder semester yang sedang dibuka.
+
+Contoh:
+
+Folder Semester 6 berisi:
+- Grup Pemrograman Mobile.
+- Grup Basis Data.
+- Grup Jaringan Komputer.
+
+Kalender utama menggabungkan jadwal dari ketiga grup tersebut.
+
+### 5.2 Kalender Grup
+
+Ketika pengguna membuka grup tertentu, kalender hanya menampilkan jadwal dan aktivitas milik grup tersebut.
+
+### 5.3 Informasi Kalender
+
+Kalender dapat menampilkan:
+- Jadwal perkuliahan.
+- Perubahan jadwal.
+- Jadwal pengganti.
+- Tugas dan deadline.
+- Aktivitas akademik lainnya.
+
+Setiap aktivitas memiliki identitas grup asal.
+
+### 5.4 Jadwal Berulang
+
+Sistem mendukung jadwal yang berulang setiap minggu selama periode semester.
+
+Contoh:
+
+Pemrograman Mobile:
+- Senin.
+- 08.00–10.00.
+- Berulang setiap minggu.
+
+Sistem juga mendukung pengecualian jadwal:
+- Pertemuan dibatalkan.
+- Pertemuan dipindahkan.
+- Jadwal pengganti.
+- Perubahan jadwal mulai tanggal tertentu.
+
+Perubahan satu pertemuan tidak boleh otomatis mengubah seluruh jadwal berulang.
+
+## 6. Sistem Tugas
+
+Tugas merupakan informasi kolaboratif yang berada di dalam grup.
+
+Informasi tugas terdiri dari:
+- Judul tugas.
+- Deskripsi.
+- Tanggal pemberian.
+- Deadline.
+- Grup asal.
+- Pembuat tugas.
+
+Semua anggota dapat melihat dan mengelola informasi tugas sesuai hak akses grup.
+
+### 6.1 Status Tugas Pribadi
+
+Setiap anggota memiliki status penyelesaian tugas masing-masing.
+
+Status:
+- Belum dikerjakan.
+- Sedang dikerjakan.
+- Selesai.
+
+Status tersebut hanya dapat dilihat oleh pengguna yang bersangkutan.
+
+Contohnya, dua anggota dapat melihat tugas yang sama, tetapi anggota pertama memiliki status Selesai dan anggota kedua memiliki status Sedang dikerjakan.
+
+Status pribadi tidak ditampilkan kepada anggota lain.
+
+## 7. Sistem Absensi Pribadi
+
+Fitur absensi digunakan untuk mencatat kehadiran pengguna sendiri.
+
+Status kehadiran:
+- Hadir.
+- Izin.
+- Sakit.
+- Alpa.
+
+Setiap catatan absensi disimpan secara pribadi dan tidak dibagikan kepada anggota grup.
+
+Pengguna dapat mengatur batas ketidakhadiran berdasarkan aturan masing-masing mata kuliah.
+
+Contoh:
+- Mata Kuliah A: batas ketidakhadiran 3 kali.
+- Mata Kuliah B: batas ketidakhadiran 4 kali.
+
+Pengguna dapat menentukan bagaimana kategori izin, sakit, dan alpa memengaruhi perhitungan batas absensi.
+
+Fitur ini merupakan pencatatan pribadi, bukan sistem absensi resmi universitas.
+
+## 8. Sistem Pengingat
+
+Aplikasi menyediakan pengingat aktivitas akademik melalui local notification.
+
+Contoh:
+- Satu hari sebelum deadline tugas.
+- 30 menit sebelum perkuliahan.
+- 15 menit sebelum perkuliahan.
+
+Pengguna dapat mengatur pengingat secara pribadi.
+
+Pengingat dapat dijadwalkan ulang ketika pengguna memperbarui data setelah sinkronisasi dengan server.
+
+## 9. Sistem Cache dan Koneksi Internet
+
+Aplikasi menggunakan pendekatan online-first dengan cache lokal sederhana.
+
+### 9.1 Penyimpanan Utama
+
+Supabase PostgreSQL menjadi sumber data utama.
+
+Semua penambahan, perubahan, dan penghapusan data dilakukan melalui koneksi internet.
+
+### 9.2 Cache Lokal
+
+SQLite digunakan untuk menyimpan salinan sementara data yang sering dibuka, seperti:
+- Jadwal kalender.
+- Daftar tugas.
+- Informasi grup.
+
+### 9.3 Alur Cache
+
+1. Pengguna membuka halaman.
+2. Aplikasi menampilkan data cache apabila tersedia.
+3. Aplikasi mengambil data terbaru dari Supabase.
+4. Tampilan diperbarui setelah data berhasil diterima.
+5. Cache lokal diperbarui dengan data terbaru.
+
+Cache hanya digunakan untuk mempercepat pembukaan halaman, bukan sebagai sumber data utama.
+
+### 9.4 Batasan Offline
+
+- Pengguna membutuhkan internet untuk menggunakan fungsi utama aplikasi.
+- Penambahan, perubahan, dan penghapusan data tidak dapat dilakukan ketika offline.
+- Data cache yang masih tersedia dapat ditampilkan sebagai data sementara, tetapi mungkin belum terbaru.
+- Aplikasi memberikan informasi apabila data belum berhasil diperbarui dari server.
+- Tidak ada antrean perubahan offline atau sinkronisasi perubahan tertunda.
+
+## 10. Arsitektur Teknologi
+
+### Frontend
+- Flutter.
+- Dart.
+
+### Backend dan Database
+- Supabase Auth untuk autentikasi.
+- Supabase PostgreSQL untuk penyimpanan data.
+- Supabase Realtime untuk pembaruan data antarpengguna.
+- Supabase Row Level Security untuk pengaturan hak akses.
+
+### Penyimpanan Lokal
+- SQLite untuk cache sederhana.
+
+### Komponen Pendukung
+- table_calendar untuk tampilan kalender.
+- intl untuk format tanggal dan waktu.
+- flutter_local_notifications untuk pengingat lokal.
+
+## 11. Rancangan Database
+
+| Tabel | Fungsi |
+|---|---|
+| profiles | Informasi profil pengguna |
+| semester_folders | Folder semester milik pengguna |
+| groups | Informasi grup |
+| group_members | Daftar anggota dan peran |
+| folder_groups | Relasi folder pribadi dengan grup |
+| schedules | Definisi jadwal berulang |
+| schedule_changes | Perubahan dan pengecualian jadwal |
+| tasks | Informasi tugas bersama |
+| task_progress | Status tugas pribadi |
+| attendance | Catatan absensi pribadi |
+| course_settings | Pengaturan mata kuliah dan batas absensi |
+| reminders | Pengaturan pengingat pribadi |
+
+Hubungan folder dan grup menggunakan tabel folder_groups agar satu grup dapat dimasukkan ke beberapa folder pengguna.
+
+Data tugas dan jadwal disimpan sebagai data bersama. Sebaliknya, progres tugas, absensi, dan pengingat disimpan dengan identitas pengguna masing-masing.
+
+## 12. Keamanan dan Pengendalian Perubahan Data
+
+Sistem menggunakan autentikasi dan kebijakan Row Level Security.
+
+Aturan dasar:
+1. Pengguna hanya dapat mengakses folder semester miliknya.
+2. Pengguna hanya dapat mengakses data grup jika merupakan anggota grup.
+3. Owner dapat mengelola keanggotaan grup.
+4. Owner dan Member dapat mengelola konten akademik bersama.
+5. Pengguna hanya dapat melihat dan mengubah progres tugas miliknya.
+6. Pengguna hanya dapat melihat dan mengubah catatan absensi miliknya.
+7. Pengguna hanya dapat mengelola pengingat miliknya.
+
+### 12.1 Pencegahan Konflik Perubahan
+
+Jika dua anggota mengubah data yang sama dalam waktu berdekatan, aplikasi perlu memeriksa apakah data tersebut sudah berubah sejak pertama kali dibuka atau diambil.
+
+Jika data sudah berubah:
+- Aplikasi menampilkan peringatan bahwa data telah diperbarui oleh pengguna lain.
+- Perubahan yang sedang dilakukan tidak langsung menimpa data terbaru.
+- Pengguna diminta memuat ulang data sebelum mengedit kembali.
+
+Mekanisme ini dapat menggunakan kolom versi atau waktu pembaruan (`updated_at`) untuk mendeteksi perubahan.
+
+Pemeriksaan harus dilakukan secara aman di sisi database agar dua perubahan yang bersamaan tidak lolos tanpa terdeteksi.
+
+## 13. Rancangan Halaman Aplikasi
+
+Halaman utama yang direncanakan:
+
+1. Login dan Registrasi.
+2. Dashboard.
+3. Daftar Folder Semester.
+4. Detail Folder Semester.
+5. Kalender Utama Semester.
+6. Daftar Grup.
+7. Detail Grup.
+8. Kalender Grup.
+9. Daftar Tugas.
+10. Detail Tugas.
+11. Progres Tugas Pribadi.
+12. Absensi Pribadi.
+13. Pengaturan Mata Kuliah.
+14. Pengaturan Pengingat.
+15. Profil dan Pengaturan Akun.
+
+## 14. Batasan Versi Pertama
+
+- Aplikasi hanya tersedia untuk perangkat mobile.
+- Penggunaan fitur utama membutuhkan internet.
+- Tidak mendukung perubahan data secara offline.
+- Tidak menyediakan pencarian grup publik.
+- Tidak menyediakan sistem absensi resmi.
+- Tidak menyediakan integrasi langsung dengan sistem akademik universitas.
+- Tidak menyediakan sinkronisasi kalender eksternal.
+- Tidak menyediakan pengelolaan konflik perubahan yang kompleks, tetapi memiliki pemeriksaan perubahan data dan peringatan.
+- Cache hanya digunakan untuk mempercepat pembukaan halaman.
+- Notifikasi menggunakan local notification, bukan push notification grup.
+- Hari libur nasional dan cuti bersama belum dimasukkan ke versi pertama.
+
+## 15. Tahapan Pengembangan
+
+### Tahap 1 — Fondasi Aplikasi
+- Pembuatan proyek Flutter.
+- Integrasi Supabase.
+- Registrasi dan login.
+- Pengelolaan profil pengguna.
+
+### Tahap 2 — Folder dan Grup
+- CRUD folder semester.
+- Pembuatan grup.
+- Kode undangan.
+- Sistem Owner dan Member.
+- Transfer kepemilikan.
+- Penghapusan grup untuk seluruh anggota.
+
+### Tahap 3 — Kalender dan Jadwal
+- Kalender utama semester.
+- Kalender grup.
+- Penambahan jadwal.
+- Jadwal berulang.
+- Perubahan dan pembatalan jadwal.
+- Pemeriksaan konflik perubahan.
+
+### Tahap 4 — Tugas
+- Pengelolaan tugas bersama.
+- Deadline.
+- Status progres tugas pribadi.
+- Pemeriksaan konflik perubahan.
+
+### Tahap 5 — Absensi
+- Pencatatan kehadiran.
+- Pengaturan batas absensi.
+- Rekap absensi pribadi.
+
+### Tahap 6 — Pengingat dan Cache
+- Local notification.
+- Pengaturan pengingat.
+- SQLite cache.
+- Pembaruan cache setelah pengambilan data terbaru.
+
+### Tahap 7 — Pengujian
+- Pengujian hak akses.
+- Pengujian kolaborasi beberapa pengguna.
+- Pengujian transfer kepemilikan.
+- Pengujian penghapusan grup.
+- Pengujian perubahan jadwal.
+- Pengujian data pribadi.
+- Pengujian cache dan koneksi internet.
+
+## 16. Pengembangan Lanjutan
+
+Fitur yang dapat dipertimbangkan setelah versi pertama:
+- Push notification untuk perubahan jadwal grup.
+- Dukungan offline yang lebih lengkap.
+- Sinkronisasi kalender eksternal.
+- Hari libur nasional dan cuti bersama.
+- Kalender Hijriah.
+- Riwayat perubahan aktivitas grup.
+- Statistik akademik pribadi.
+- Fitur pencarian dan penemuan grup.
+
+## 17. Kesimpulan
+
+Kalender Akademis Kolaboratif dirancang sebagai aplikasi pengelolaan aktivitas akademik yang menggabungkan kolaborasi grup dan pengelolaan informasi pribadi.
+
+Fokus utama versi pertama adalah pengelolaan folder semester, grup, kalender, jadwal, tugas, progres pribadi, dan absensi.
+
+Supabase menjadi sumber data utama, sedangkan SQLite digunakan secara terbatas sebagai cache untuk meningkatkan pengalaman pembukaan halaman.
+
+Sistem kepemilikan grup, penghapusan grup, serta pengendalian konflik perubahan data ditetapkan sebagai bagian dari aturan utama aplikasi.
+
+Dengan membatasi dukungan offline dan fitur tambahan lainnya, pengembangan dapat difokuskan pada fungsi utama aplikasi terlebih dahulu.
