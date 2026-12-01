@@ -1,19 +1,17 @@
 import 'package:flutter/material.dart';
 
-import '../../../core/database/database_setup_page.dart';
-import '../../../core/database/supabase_service.dart';
 import '../../auth/models/user_profile.dart';
 import '../../auth/services/auth_service.dart';
 
-/// Landing page sederhana setelah pengguna berhasil login.
-class LandingPage extends StatefulWidget {
-  const LandingPage({super.key});
+// Halaman profil pengguna (hasil recycle dari landing page awal)
+class ProfilePage extends StatefulWidget {
+  const ProfilePage({super.key});
 
   @override
-  State<LandingPage> createState() => _LandingPageState();
+  State<ProfilePage> createState() => _ProfilePageState();
 }
 
-class _LandingPageState extends State<LandingPage> {
+class _ProfilePageState extends State<ProfilePage> {
   UserProfile? _profile;
   bool _loadingProfile = true;
   bool _signingOut = false;
@@ -25,10 +23,7 @@ class _LandingPageState extends State<LandingPage> {
     _loadProfile();
   }
 
-  /// Alur online-first dengan cache lokal sederhana (sesuai rancangan sistem):
-  /// 1. Tampilkan cache SQLite jika ada.
-  /// 2. Ambil profil terbaru dari Supabase `public.profiles`.
-  /// 3. Perbarui tampilan dan cache lokal.
+  // Cache-first: tampilkan cache dulu, lalu refresh dari Supabase
   Future<void> _loadProfile() async {
     setState(() {
       _loadingProfile = true;
@@ -41,7 +36,7 @@ class _LandingPageState extends State<LandingPage> {
         setState(() => _profile = cached);
       }
     } catch (_) {
-      // Abaikan error cache awal.
+      // Abaikan error cache awal
     }
 
     try {
@@ -51,7 +46,7 @@ class _LandingPageState extends State<LandingPage> {
         _profile = remote ?? _profile;
         _loadingProfile = false;
       });
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
       setState(() {
         _loadingProfile = false;
@@ -85,6 +80,9 @@ class _LandingPageState extends State<LandingPage> {
     setState(() => _signingOut = true);
     try {
       await AuthService.instance.signOut();
+      if (mounted) {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() => _signingOut = false);
@@ -92,16 +90,6 @@ class _LandingPageState extends State<LandingPage> {
         SnackBar(content: Text('Gagal keluar: $e')),
       );
     }
-  }
-
-  void _openDatabaseDiagnostics() {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => DatabaseSetupPage(
-          supabaseReady: SupabaseService.isInitialized,
-        ),
-      ),
-    );
   }
 
   @override
@@ -118,25 +106,7 @@ class _LandingPageState extends State<LandingPage> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Beranda'),
-        actions: [
-          IconButton(
-            tooltip: 'Cek Koneksi Database',
-            onPressed: _openDatabaseDiagnostics,
-            icon: const Icon(Icons.storage_outlined),
-          ),
-          IconButton(
-            tooltip: 'Keluar',
-            onPressed: _signingOut ? null : _confirmAndSignOut,
-            icon: _signingOut
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.logout),
-          ),
-        ],
+        title: const Text('Profil'),
       ),
       body: RefreshIndicator(
         onRefresh: _loadProfile,
@@ -167,7 +137,7 @@ class _LandingPageState extends State<LandingPage> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Halo, $displayName!',
+                            displayName,
                             style: theme.textTheme.titleLarge?.copyWith(
                               fontWeight: FontWeight.bold,
                             ),
@@ -201,7 +171,7 @@ class _LandingPageState extends State<LandingPage> {
             ],
             const SizedBox(height: 20),
             Text(
-              'Status Autentikasi',
+              'Informasi Akun',
               style: theme.textTheme.titleMedium?.copyWith(
                 fontWeight: FontWeight.w600,
               ),
@@ -212,7 +182,7 @@ class _LandingPageState extends State<LandingPage> {
                 children: [
                   ListTile(
                     leading: const Icon(Icons.person_outline),
-                    title: const Text('Username (display_name)'),
+                    title: const Text('Username'),
                     subtitle: Text(displayName),
                   ),
                   const Divider(height: 1),
@@ -221,32 +191,20 @@ class _LandingPageState extends State<LandingPage> {
                     title: const Text('Email'),
                     subtitle: Text(email),
                   ),
-                  const Divider(height: 1),
-                  ListTile(
-                    leading: const Icon(Icons.fingerprint),
-                    title: const Text('User ID'),
-                    subtitle: Text(user?.id ?? '-'),
-                  ),
                 ],
               ),
             ),
-            const SizedBox(height: 20),
-            Card(
-              color: theme.colorScheme.surfaceContainerHighest,
-              child: const Padding(
-                padding: EdgeInsets.all(16),
-                child: Row(
-                  children: [
-                    Icon(Icons.info_outline),
-                    SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        'Ini adalah landing page sementara. Fitur Folder Semester, Grup, Kalender, Tugas, dan Absensi akan ditambahkan di tahap berikutnya.',
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+            const SizedBox(height: 24),
+            OutlinedButton.icon(
+              onPressed: _signingOut ? null : _confirmAndSignOut,
+              icon: _signingOut
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.logout),
+              label: const Text('Keluar Akun'),
             ),
           ],
         ),

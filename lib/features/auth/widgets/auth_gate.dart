@@ -2,14 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/database/database_setup_page.dart';
-import '../../home/pages/landing_page.dart';
+import '../../home/pages/home_page.dart';
 import '../pages/login_page.dart';
 import '../services/auth_service.dart';
 
-/// Gerbang autentikasi utama:
-/// - Jika Supabase belum terinisialisasi -> tampilkan [DatabaseSetupPage]
-/// - Jika sudah login (session aktif) -> tampilkan [LandingPage]
-/// - Jika belum login -> tampilkan [LoginPage]
+// Cek status login untuk tentukan halaman awal
 class AuthGate extends StatelessWidget {
   const AuthGate({
     super.key,
@@ -36,7 +33,7 @@ class AuthGate extends StatelessWidget {
             snapshot.data?.session ?? AuthService.instance.currentSession;
 
         if (session != null) {
-          return const LandingPage();
+          return const HomePage();
         }
         return const LoginPage();
       },

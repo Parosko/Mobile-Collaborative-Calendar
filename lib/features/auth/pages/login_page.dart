@@ -40,7 +40,7 @@ class _LoginPageState extends State<LoginPage> {
         email: _emailController.text,
         password: _passwordController.text,
       );
-      // Navigasi ke LandingPage ditangani otomatis oleh AuthGate melalui stream authStateChanges.
+      // Redirect ke LandingPage otomatis dihandle AuthGate
     } on AuthFailure catch (e) {
       if (!mounted) return;
       setState(() => _errorMessage = e.message);

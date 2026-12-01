@@ -1,4 +1,4 @@
-/// Model untuk baris tabel `public.profiles` (Supabase & cache SQLite).
+// Model tabel public.profiles
 class UserProfile {
   const UserProfile({
     required this.id,

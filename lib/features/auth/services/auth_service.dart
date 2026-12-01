@@ -5,7 +5,6 @@ import '../../../core/database/local_database.dart';
 import '../../../core/database/supabase_service.dart';
 import '../models/user_profile.dart';
 
-/// Hasil operasi autentikasi (register / login).
 class AuthActionResult {
   const AuthActionResult({
     required this.requiresEmailConfirmation,
@@ -16,8 +15,7 @@ class AuthActionResult {
   final String? message;
 }
 
-/// Service autentikasi pengguna menggunakan Supabase Auth
-/// serta sinkronisasi tabel `public.profiles` dan cache SQLite lokal.
+// Handle Supabase Auth + sync ke tabel profiles & cache SQLite
 class AuthService {
   AuthService._();
 
@@ -33,7 +31,6 @@ class AuthService {
 
   User? get currentUser => _client.auth.currentUser;
 
-  /// Mendaftarkan akun baru dengan email, password, dan display_name (username).
   Future<AuthActionResult> signUp({
     required String email,
     required String password,
@@ -54,8 +51,7 @@ class AuthService {
       final user = response.user;
       final session = response.session;
 
-      // Jika email confirmation nonaktif, session langsung tersedia.
-      // Pastikan baris di tabel `profiles` tersimpan dan dicache ke SQLite.
+      // Sync profiles langsung jika session sudah aktif (email confirm OFF)
       if (user != null && session != null) {
         await _ensureProfileSynced(
           user: user,
@@ -67,7 +63,7 @@ class AuthService {
         );
       }
 
-      // Jika email confirmation aktif di Supabase, session akan null sampai user verifikasi email.
+      // Session null sampai user verifikasi email (kalau email confirm ON)
       return const AuthActionResult(
         requiresEmailConfirmation: true,
         message:
@@ -80,7 +76,6 @@ class AuthService {
     }
   }
 
-  /// Login dengan email dan password.
   Future<void> signIn({
     required String email,
     required String password,
@@ -108,7 +103,7 @@ class AuthService {
     }
   }
 
-  /// Logout dari Supabase Auth dan bersihkan seluruh cache SQLite lokal.
+  // Logout & bersihkan cache lokal biar data akun lama tidak nyangkut
   Future<void> signOut() async {
     try {
       await _client.auth.signOut();
@@ -117,7 +112,6 @@ class AuthService {
     }
   }
 
-  /// Baca profil pengguna dari cache SQLite lokal (jika tersedia).
   Future<UserProfile?> getCachedProfile() async {
     final user = currentUser;
     if (user == null) return null;
@@ -136,7 +130,6 @@ class AuthService {
     );
   }
 
-  /// Ambil profil terbaru dari Supabase `public.profiles` lalu perbarui cache SQLite.
   Future<UserProfile?> fetchRemoteProfile() async {
     final user = currentUser;
     if (user == null) return null;
@@ -160,7 +153,7 @@ class AuthService {
     return profile;
   }
 
-  /// Memastikan baris `public.profiles` untuk user saat ini ada dan memiliki `display_name`.
+  // Pastikan row profiles ada dan display_name terisi
   Future<UserProfile?> _ensureProfileSynced({
     required User user,
     required String preferredDisplayName,
@@ -194,7 +187,7 @@ class AuthService {
         return profile;
       }
 
-      // Jika belum ada baris (misal belum ada trigger auth.users -> profiles), buat via upsert.
+      // Fallback upsert kalau trigger profiles di Supabase belum ada
       final fallbackName = preferredDisplayName.trim().isNotEmpty
           ? preferredDisplayName.trim()
           : (user.email?.split('@').first ?? '');
@@ -212,8 +205,7 @@ class AuthService {
       await _saveProfileToCache(profile);
       return profile;
     } catch (_) {
-      // Jangan menggagalkan login/register jika sinkronisasi profil sementara terganggu
-      // (misal RLS insert belum dibuka atau jaringan lambat); profil bisa diambil ulang di landing page.
+      // Jangan blokir login/register kalau sync profiles gagal; nanti diambil ulang di landing page
       return null;
     }
   }
@@ -229,7 +221,7 @@ class AuthService {
         userId: profile.id,
       );
     } catch (_) {
-      // Abaikan error cache lokal agar tidak memblokir alur utama.
+      // Abaikan error cache biar tidak ganggu flow utama
     }
   }
 

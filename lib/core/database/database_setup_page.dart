@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 
+import '../theme/app_colors.dart';
 import 'local_database.dart';
 import 'supabase_service.dart';
 
-/// Halaman diagnostik untuk memverifikasi koneksi Supabase dan SQLite lokal.
+// Halaman cek koneksi Supabase & SQLite
 class DatabaseSetupPage extends StatefulWidget {
   const DatabaseSetupPage({
     super.key,
@@ -112,8 +113,8 @@ class _DatabaseSetupPageState extends State<DatabaseSetupPage> {
                             ? Icons.cloud_done
                             : Icons.cloud_off,
                         color: widget.supabaseReady
-                            ? Colors.green
-                            : Colors.orange,
+                            ? AppColors.success
+                            : AppColors.warning,
                       ),
                       const SizedBox(width: 8),
                       Text(
@@ -136,8 +137,8 @@ class _DatabaseSetupPageState extends State<DatabaseSetupPage> {
                       _supabaseTestMessage!,
                       style: TextStyle(
                         color: _supabaseConnected == true
-                            ? Colors.green.shade800
-                            : Colors.red.shade800,
+                            ? AppColors.successText
+                            : AppColors.errorText,
                       ),
                     ),
                   ],
@@ -167,7 +168,7 @@ class _DatabaseSetupPageState extends State<DatabaseSetupPage> {
                             ? Icons.storage
                             : Icons.sd_storage_outlined,
                         color: _sqliteReady == true
-                            ? Colors.green
+                            ? AppColors.success
                             : theme.colorScheme.primary,
                       ),
                       const SizedBox(width: 8),

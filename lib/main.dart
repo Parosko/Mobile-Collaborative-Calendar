@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'core/config/env_config.dart';
 import 'core/database/supabase_service.dart';
+import 'core/theme/app_theme.dart';
 import 'features/auth/widgets/auth_gate.dart';
 
 Future<void> main() async {
@@ -40,10 +41,7 @@ class MyApp extends StatelessWidget {
     return MaterialApp(
       title: 'Kalender Akademis Kolaboratif',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.indigo),
-        useMaterial3: true,
-      ),
+      theme: AppTheme.light,
       home: AuthGate(
         supabaseReady: supabaseReady,
         envError: envError,

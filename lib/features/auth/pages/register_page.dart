@@ -60,7 +60,7 @@ class _RegisterPageState extends State<RegisterPage> {
         );
         Navigator.of(context).pop();
       } else {
-        // Session langsung aktif; tutup halaman register agar AuthGate menampilkan LandingPage.
+        // Session aktif -> balik ke root supaya AuthGate buka LandingPage
         Navigator.of(context).popUntil((route) => route.isFirst);
       }
     } on AuthFailure catch (e) {
