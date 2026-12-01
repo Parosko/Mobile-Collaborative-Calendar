@@ -1,0 +1,370 @@
+import 'package:flutter/material.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:intl/intl.dart';
+import 'package:table_calendar/table_calendar.dart';
+
+import '../../../core/theme/app_colors.dart';
+import '../models/calendar_event.dart';
+import '../models/group_schedule.dart';
+import '../models/schedule_change.dart';
+import '../services/folder_calendar_service.dart';
+import '../utils/schedule_resolver.dart';
+
+// Widget kalender reusable: bisa dipakai di Folder (gabungan grup) maupun di Grup (1 grup)
+class ScheduleCalendarView extends StatefulWidget {
+  const ScheduleCalendarView({
+    super.key,
+    required this.groups,
+    required this.schedules,
+    required this.changes,
+    required this.onRefresh,
+    this.isLoading = false,
+    this.statusMessage,
+    this.showGroupFilter = true,
+    this.showGroupBadge = true,
+    this.emptyStateText = 'Tidak ada jadwal pada tanggal ini.',
+  });
+
+  final List<JoinedGroupSummary> groups;
+  final List<GroupSchedule> schedules;
+  final List<ScheduleChange> changes;
+  final Future<void> Function() onRefresh;
+  final bool isLoading;
+  final String? statusMessage;
+  final bool showGroupFilter;
+  final bool showGroupBadge;
+  final String emptyStateText;
+
+  @override
+  State<ScheduleCalendarView> createState() => _ScheduleCalendarViewState();
+}
+
+class _ScheduleCalendarViewState extends State<ScheduleCalendarView> {
+  late DateTime _focusedDay;
+  late DateTime _selectedDay;
+  CalendarFormat _calendarFormat = CalendarFormat.month;
+  bool _localeReady = false;
+  String? _selectedGroupId;
+  Map<DateTime, List<CalendarEvent>> _eventsByDay = {};
+
+  @override
+  void initState() {
+    super.initState();
+    final today = ScheduleResolver.dateOnly(DateTime.now());
+    _focusedDay = today;
+    _selectedDay = today;
+    _initLocale();
+    _rebuildEvents();
+  }
+
+  @override
+  void didUpdateWidget(covariant ScheduleCalendarView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.schedules != widget.schedules ||
+        oldWidget.changes != widget.changes ||
+        oldWidget.groups != widget.groups) {
+      if (_selectedGroupId != null &&
+          !widget.groups.any((g) => g.id == _selectedGroupId)) {
+        _selectedGroupId = null;
+      }
+      _rebuildEvents();
+    }
+  }
+
+  // Jaga-jaga kalau hot reload tanpa lewat main(), tetap init locale di sini
+  Future<void> _initLocale() async {
+    await initializeDateFormatting('id_ID');
+    if (!mounted) return;
+    setState(() => _localeReady = true);
+  }
+
+  void _rebuildEvents() {
+    // Buffer +-1 bulan supaya tanggal pinggir kalender ikut terisi
+    final rangeStart = DateTime(_focusedDay.year, _focusedDay.month - 1, 1);
+    final rangeEnd = DateTime(_focusedDay.year, _focusedDay.month + 2, 0);
+
+    final filteredSchedules = _selectedGroupId == null
+        ? widget.schedules
+        : widget.schedules
+            .where((s) => s.groupId == _selectedGroupId)
+            .toList();
+
+    _eventsByDay = ScheduleResolver.resolveForRange(
+      schedules: filteredSchedules,
+      changes: widget.changes,
+      rangeStart: rangeStart,
+      rangeEnd: rangeEnd,
+    );
+  }
+
+  List<CalendarEvent> _getEventsForDay(DateTime day) {
+    return _eventsByDay[ScheduleResolver.dateOnly(day)] ?? const [];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final selectedEvents = _getEventsForDay(_selectedDay);
+    final dateLabel = _localeReady
+        ? DateFormat('EEEE, d MMMM yyyy', 'id_ID').format(_selectedDay)
+        : DateFormat('EEEE, d MMMM yyyy').format(_selectedDay);
+
+    return RefreshIndicator(
+      onRefresh: widget.onRefresh,
+      child: ListView(
+        padding: const EdgeInsets.only(bottom: 24),
+        children: [
+          TableCalendar<CalendarEvent>(
+            locale: _localeReady ? 'id_ID' : 'en_US',
+            firstDay: DateTime.utc(2020, 1, 1),
+            lastDay: DateTime.utc(2035, 12, 31),
+            focusedDay: _focusedDay,
+            calendarFormat: _calendarFormat,
+            startingDayOfWeek: StartingDayOfWeek.monday,
+            selectedDayPredicate: (day) => isSameDay(_selectedDay, day),
+            eventLoader: _getEventsForDay,
+            onDaySelected: (selectedDay, focusedDay) {
+              setState(() {
+                _selectedDay = ScheduleResolver.dateOnly(selectedDay);
+                _focusedDay = ScheduleResolver.dateOnly(focusedDay);
+              });
+            },
+            onFormatChanged: (format) {
+              setState(() => _calendarFormat = format);
+            },
+            onPageChanged: (focusedDay) {
+              setState(() {
+                _focusedDay = ScheduleResolver.dateOnly(focusedDay);
+                _rebuildEvents();
+              });
+            },
+            headerStyle: const HeaderStyle(
+              formatButtonShowsNext: false,
+              titleCentered: true,
+            ),
+            calendarStyle: CalendarStyle(
+              selectedDecoration: BoxDecoration(
+                color: theme.colorScheme.primary,
+                shape: BoxShape.circle,
+              ),
+              todayDecoration: BoxDecoration(
+                color: theme.colorScheme.primaryContainer,
+                shape: BoxShape.circle,
+              ),
+              todayTextStyle: TextStyle(
+                color: theme.colorScheme.onPrimaryContainer,
+                fontWeight: FontWeight.bold,
+              ),
+              markerDecoration: BoxDecoration(
+                color: theme.colorScheme.tertiary,
+                shape: BoxShape.circle,
+              ),
+            ),
+          ),
+          const Divider(height: 1),
+          if (widget.statusMessage != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: Text(
+                widget.statusMessage!,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          if (widget.showGroupFilter && widget.groups.length > 1)
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: Row(
+                children: [
+                  FilterChip(
+                    label: const Text('Semua Grup'),
+                    selected: _selectedGroupId == null,
+                    onSelected: (_) {
+                      setState(() {
+                        _selectedGroupId = null;
+                        _rebuildEvents();
+                      });
+                    },
+                  ),
+                  for (final group in widget.groups) ...[
+                    const SizedBox(width: 8),
+                    FilterChip(
+                      label: Text(group.name),
+                      selected: _selectedGroupId == group.id,
+                      onSelected: (_) {
+                        setState(() {
+                          _selectedGroupId = group.id;
+                          _rebuildEvents();
+                        });
+                      },
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+            child: Text(
+              dateLabel,
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          if (selectedEvents.isEmpty && !widget.isLoading)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+              child: Text(
+                widget.emptyStateText,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            )
+          else
+            for (final event in selectedEvents)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                child: _CalendarEventCard(
+                  event: event,
+                  showGroupBadge: widget.showGroupBadge,
+                ),
+              ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CalendarEventCard extends StatelessWidget {
+  const _CalendarEventCard({
+    required this.event,
+    required this.showGroupBadge,
+  });
+
+  final CalendarEvent event;
+  final bool showGroupBadge;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    event.title,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      decoration: event.isCancelled
+                          ? TextDecoration.lineThrough
+                          : null,
+                    ),
+                  ),
+                ),
+                if (showGroupBadge && event.groupName.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.primaryContainer,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      event.groupName,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: theme.colorScheme.onPrimaryContainer,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Icon(
+                  Icons.schedule,
+                  size: 16,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  '${event.startTime} - ${event.endTime}',
+                  style: theme.textTheme.bodySmall,
+                ),
+                if (event.location != null && event.location!.isNotEmpty) ...[
+                  const SizedBox(width: 14),
+                  Icon(
+                    Icons.location_on_outlined,
+                    size: 16,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Text(
+                      event.location!,
+                      style: theme.textTheme.bodySmall,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            if (event.isCancelled || event.isRescheduled) ...[
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Icon(
+                    event.isCancelled
+                        ? Icons.cancel_outlined
+                        : Icons.event_repeat_outlined,
+                    size: 16,
+                    color: event.isCancelled
+                        ? AppColors.errorText
+                        : AppColors.warning,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      event.isCancelled
+                          ? 'Dibatalkan${event.note != null && event.note!.isNotEmpty ? ' • ${event.note}' : ''}'
+                          : 'Perubahan Jadwal${event.note != null && event.note!.isNotEmpty ? ' • ${event.note}' : ''}',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: event.isCancelled
+                            ? AppColors.errorText
+                            : AppColors.warning,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            if (event.description != null && event.description!.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                event.description!,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}

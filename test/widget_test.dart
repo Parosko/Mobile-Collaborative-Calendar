@@ -79,7 +79,7 @@ void main() {
     expect(find.text('Konfirmasi Password'), findsOneWidget);
   });
 
-  testWidgets('FolderDetailPage displays folder name, calendar, and empty group state', (
+  testWidgets('FolderDetailPage renders calendar tab and 4-item NavigationBar', (
     WidgetTester tester,
   ) async {
     const folder = SemesterFolder(
@@ -95,10 +95,24 @@ void main() {
 
     expect(find.text('Semester 6'), findsOneWidget);
     expect(find.byType(TableCalendar<CalendarEvent>), findsOneWidget);
-    expect(
-      find.textContaining('Belum ada grup di folder ini.'),
-      findsOneWidget,
-    );
+    expect(find.text('Belum ada grup di folder ini.'), findsOneWidget);
+
+    expect(find.text('Kalender'), findsOneWidget);
+    expect(find.text('Grup'), findsOneWidget);
+    expect(find.text('Tugas'), findsOneWidget);
+    expect(find.text('Kehadiran'), findsOneWidget);
+
+    await tester.tap(find.text('Grup'));
+    await tester.pumpAndSettle();
+    expect(find.text('Grup di Semester 6'), findsOneWidget);
+
+    await tester.tap(find.text('Tugas'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tugas Semester 6'), findsOneWidget);
+
+    await tester.tap(find.text('Kehadiran'));
+    await tester.pumpAndSettle();
+    expect(find.text('Kehadiran Pribadi'), findsOneWidget);
   });
 
   test('ScheduleResolver expands weekly schedules and applies exceptions', () {
