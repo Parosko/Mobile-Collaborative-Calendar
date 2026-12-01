@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/database/supabase_service.dart';
+import '../../../core/widgets/confirm_dialog.dart';
 import '../../../core/widgets/feature_placeholder_view.dart';
 import '../../calendar/services/folder_calendar_service.dart';
 import '../../calendar/widgets/schedule_calendar_view.dart';
+import '../../groups/models/study_group.dart';
+import '../../groups/services/group_service.dart';
+import '../../groups/widgets/folder_groups_tab.dart';
 import '../models/semester_folder.dart';
 import '../services/semester_folder_service.dart';
 import '../widgets/folder_name_dialog.dart';
@@ -30,6 +34,7 @@ class _FolderDetailPageState extends State<FolderDetailPage> {
     schedules: [],
     changes: [],
   );
+  List<StudyGroup> _groups = [];
 
   bool _isLoading = true;
   bool _isSubmitting = false;
@@ -39,11 +44,11 @@ class _FolderDetailPageState extends State<FolderDetailPage> {
   void initState() {
     super.initState();
     _folder = widget.folder;
-    _loadCalendar();
+    _loadFolderData();
   }
 
   // Cache-first: tampilkan cache dulu, lalu ambil data terbaru dari Supabase
-  Future<void> _loadCalendar() async {
+  Future<void> _loadFolderData() async {
     if (!SupabaseService.isInitialized) {
       setState(() => _isLoading = false);
       return;
@@ -55,22 +60,33 @@ class _FolderDetailPageState extends State<FolderDetailPage> {
     });
 
     try {
-      final cached = await FolderCalendarService.instance
-          .getCachedFolderCalendar(_folder.id);
-      if (mounted &&
-          (cached.groups.isNotEmpty || cached.schedules.isNotEmpty)) {
-        setState(() => _calendarData = cached);
+      final cached = await Future.wait([
+        FolderCalendarService.instance.getCachedFolderCalendar(_folder.id),
+        GroupService.instance.getCachedFolderGroups(_folder.id),
+      ]);
+      if (mounted) {
+        final cal = cached[0] as FolderCalendarData;
+        final groups = cached[1] as List<StudyGroup>;
+        if (cal.groups.isNotEmpty || cal.schedules.isNotEmpty || groups.isNotEmpty) {
+          setState(() {
+            _calendarData = cal;
+            _groups = groups;
+          });
+        }
       }
     } catch (_) {
       // Abaikan error cache awal
     }
 
     try {
-      final remote = await FolderCalendarService.instance
-          .fetchRemoteFolderCalendar(_folder.id);
+      final remote = await Future.wait([
+        FolderCalendarService.instance.fetchRemoteFolderCalendar(_folder.id),
+        GroupService.instance.fetchFolderGroups(_folder.id),
+      ]);
       if (!mounted) return;
       setState(() {
-        _calendarData = remote;
+        _calendarData = remote[0] as FolderCalendarData;
+        _groups = remote[1] as List<StudyGroup>;
         _isLoading = false;
       });
     } catch (_) {
@@ -78,7 +94,7 @@ class _FolderDetailPageState extends State<FolderDetailPage> {
       setState(() {
         _isLoading = false;
         _statusMessage =
-            'Belum dapat menyegarkan jadwal dari server (menampilkan data lokal).';
+            'Belum dapat menyegarkan data dari server (menampilkan data lokal).';
       });
     }
   }
@@ -119,27 +135,15 @@ class _FolderDetailPageState extends State<FolderDetailPage> {
   }
 
   Future<void> _deleteFolder() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Hapus Folder'),
-        content: Text(
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'Hapus Folder',
+      message:
           'Hapus folder "${_folder.name}"? Grup di dalamnya tidak ikut terhapus dari sistem.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Hapus'),
-          ),
-        ],
-      ),
+      confirmLabel: 'Hapus',
     );
 
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
 
     setState(() => _isSubmitting = true);
     try {
@@ -164,17 +168,18 @@ class _FolderDetailPageState extends State<FolderDetailPage> {
           changes: _calendarData.changes,
           isLoading: _isLoading,
           statusMessage: _statusMessage,
-          onRefresh: _loadCalendar,
+          onRefresh: _loadFolderData,
           emptyStateText: _calendarData.groups.isEmpty
               ? 'Belum ada grup di folder ini.'
               : 'Tidak ada jadwal pada tanggal ini.',
         );
       case 1:
-        return FeaturePlaceholderView(
-          icon: Icons.groups_outlined,
-          title: 'Grup di ${_folder.name}',
-          description:
-              'Daftar grup yang tergabung di folder ini serta fitur buat/gabung grup akan ditambahkan di tahap berikutnya.',
+        return FolderGroupsTab(
+          folderId: _folder.id,
+          folderName: _folder.name,
+          groups: _groups,
+          isLoading: _isLoading,
+          onRefresh: _loadFolderData,
         );
       case 2:
         return FeaturePlaceholderView(
@@ -201,10 +206,10 @@ class _FolderDetailPageState extends State<FolderDetailPage> {
       appBar: AppBar(
         title: Text(_folder.name),
         actions: [
-          if (_currentTabIndex == 0)
+          if (_currentTabIndex == 0 || _currentTabIndex == 1)
             IconButton(
-              tooltip: 'Segarkan Jadwal',
-              onPressed: _isLoading ? null : _loadCalendar,
+              tooltip: 'Segarkan',
+              onPressed: _isLoading ? null : _loadFolderData,
               icon: const Icon(Icons.refresh),
             ),
           PopupMenuButton<String>(

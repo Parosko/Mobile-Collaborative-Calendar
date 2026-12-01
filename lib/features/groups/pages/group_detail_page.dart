@@ -1,0 +1,588 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../../core/database/supabase_service.dart';
+import '../../../core/widgets/confirm_dialog.dart';
+import '../../../core/widgets/feature_placeholder_view.dart';
+import '../../calendar/widgets/schedule_calendar_view.dart';
+import '../models/group_invite.dart';
+import '../models/group_member.dart';
+import '../models/study_group.dart';
+import '../services/group_service.dart';
+import '../widgets/group_form_dialog.dart';
+
+// Halaman grup kecil: struktur sama seperti folder, tapi scope khusus 1 grup
+class GroupDetailPage extends StatefulWidget {
+  const GroupDetailPage({
+    super.key,
+    required this.group,
+  });
+
+  final StudyGroup group;
+
+  @override
+  State<GroupDetailPage> createState() => _GroupDetailPageState();
+}
+
+class _GroupDetailPageState extends State<GroupDetailPage> {
+  late StudyGroup _group;
+  int _currentTabIndex = 0;
+
+  GroupCalendarData _calendarData = const GroupCalendarData(
+    schedules: [],
+    changes: [],
+  );
+  List<GroupMember> _members = [];
+  List<GroupInvite> _invites = [];
+
+  bool _isLoading = true;
+  bool _isSubmitting = false;
+  String? _statusMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _group = widget.group;
+    _loadAll();
+  }
+
+  Future<void> _loadAll() async {
+    if (!SupabaseService.isInitialized) {
+      setState(() => _isLoading = false);
+      return;
+    }
+
+    setState(() {
+      _isLoading = true;
+      _statusMessage = null;
+    });
+
+    try {
+      final cachedCal =
+          await GroupService.instance.getCachedGroupCalendar(_group);
+      if (mounted && cachedCal.schedules.isNotEmpty) {
+        setState(() => _calendarData = cachedCal);
+      }
+    } catch (_) {
+      // Abaikan error cache awal
+    }
+
+    try {
+      final results = await Future.wait([
+        GroupService.instance.fetchGroupCalendar(_group),
+        GroupService.instance.fetchGroupMembers(_group.id),
+        if (_group.isOwner)
+          GroupService.instance.fetchGroupInvites(_group.id)
+        else
+          Future.value(<GroupInvite>[]),
+      ]);
+
+      if (!mounted) return;
+      final cal = results[0] as GroupCalendarData;
+      final members = results[1] as List<GroupMember>;
+      final invites = results[2] as List<GroupInvite>;
+
+      final currentUid = SupabaseService.client.auth.currentUser?.id;
+      final me = members.where((m) => m.userId == currentUid).firstOrNull;
+
+      setState(() {
+        _calendarData = cal;
+        _members = members;
+        _invites = invites;
+        if (me != null) {
+          _group = _group.copyWith(myRole: me.role);
+        }
+        _isLoading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _statusMessage =
+            'Belum dapat memuat data terbaru dari server (menampilkan data lokal).';
+      });
+    }
+  }
+
+  Future<void> _editGroupInfo() async {
+    final result = await GroupFormDialog.show(
+      context,
+      title: 'Ubah Info Grup',
+      confirmLabel: 'Simpan',
+      initialName: _group.name,
+      initialDescription: _group.description ?? '',
+    );
+    if (result == null || !mounted) return;
+
+    setState(() => _isSubmitting = true);
+    try {
+      final updated = await GroupService.instance.updateGroupInfo(
+        groupId: _group.id,
+        name: result.name,
+        description: result.description,
+        myRole: _group.myRole,
+      );
+      if (!mounted) return;
+      setState(() {
+        _group = updated;
+        _isSubmitting = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      _showSnack('Gagal memperbarui info grup: $e');
+    }
+  }
+
+  Future<void> _createInvite() async {
+    setState(() => _isSubmitting = true);
+    try {
+      final invite = await GroupService.instance.createInvite(_group.id);
+      if (!mounted) return;
+      setState(() {
+        _invites = [invite, ..._invites];
+        _isSubmitting = false;
+      });
+      await Clipboard.setData(ClipboardData(text: invite.code));
+      if (mounted) {
+        _showSnack('Kode ${invite.code} dibuat dan disalin.');
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      _showSnack('Gagal membuat kode undangan: $e');
+    }
+  }
+
+  Future<void> _revokeInvite(GroupInvite invite) async {
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'Cabut Kode Undangan',
+      message: 'Cabut kode "${invite.code}" agar tidak bisa dipakai lagi?',
+      confirmLabel: 'Cabut',
+    );
+    if (!confirmed || !mounted) return;
+
+    setState(() => _isSubmitting = true);
+    try {
+      await GroupService.instance.revokeInvite(invite.id);
+      if (!mounted) return;
+      setState(() {
+        _invites = _invites.where((i) => i.id != invite.id).toList();
+        _isSubmitting = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      _showSnack('Gagal mencabut undangan: $e');
+    }
+  }
+
+  Future<void> _transferOwnership(GroupMember member) async {
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'Pindah Kepemilikan',
+      message:
+          'Jadikan ${member.displayName} sebagai Owner baru? Peranmu akan menjadi Member.',
+      confirmLabel: 'Pindahkan',
+    );
+    if (!confirmed || !mounted) return;
+
+    setState(() => _isSubmitting = true);
+    try {
+      await GroupService.instance.transferOwnership(
+        groupId: _group.id,
+        newOwnerUserId: member.userId,
+      );
+      if (!mounted) return;
+      setState(() {
+        _group = _group.copyWith(myRole: 'member');
+        _isSubmitting = false;
+      });
+      await _loadAll();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      _showSnack('Gagal memindahkan kepemilikan: $e');
+    }
+  }
+
+  Future<void> _removeMember(GroupMember member) async {
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'Keluarkan Anggota',
+      message: 'Keluarkan ${member.displayName} dari grup "${_group.name}"?',
+      confirmLabel: 'Keluarkan',
+    );
+    if (!confirmed || !mounted) return;
+
+    setState(() => _isSubmitting = true);
+    try {
+      await GroupService.instance.removeMember(
+        groupId: _group.id,
+        userId: member.userId,
+      );
+      if (!mounted) return;
+      setState(() {
+        _members = _members.where((m) => m.id != member.id).toList();
+        _isSubmitting = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      _showSnack('Gagal mengeluarkan anggota: $e');
+    }
+  }
+
+  Future<void> _leaveGroup() async {
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'Keluar Grup',
+      message: 'Yakin ingin keluar dari grup "${_group.name}"?',
+      confirmLabel: 'Keluar',
+    );
+    if (!confirmed || !mounted) return;
+
+    setState(() => _isSubmitting = true);
+    try {
+      await GroupService.instance.leaveGroup(_group.id);
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      _showSnack('Gagal keluar dari grup: $e');
+    }
+  }
+
+  Future<void> _deleteGroup() async {
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'Hapus Grup',
+      message:
+          'Grup "${_group.name}" akan dihapus permanen untuk seluruh anggota. Lanjutkan?',
+      confirmLabel: 'Hapus',
+    );
+    if (!confirmed || !mounted) return;
+
+    setState(() => _isSubmitting = true);
+    try {
+      await GroupService.instance.deleteGroup(_group.id);
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      _showSnack('Gagal menghapus grup: $e');
+    }
+  }
+
+  void _showSnack(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+
+  Widget _buildBody() {
+    switch (_currentTabIndex) {
+      case 0:
+        return ScheduleCalendarView(
+          groups: const [],
+          schedules: _calendarData.schedules,
+          changes: _calendarData.changes,
+          isLoading: _isLoading,
+          statusMessage: _statusMessage,
+          showGroupFilter: false,
+          showGroupBadge: false,
+          onRefresh: _loadAll,
+          emptyStateText: 'Belum ada jadwal di grup ini.',
+        );
+      case 1:
+        return FeaturePlaceholderView(
+          icon: Icons.assignment_outlined,
+          title: 'Tugas ${_group.name}',
+          description:
+              'Daftar tugas bersama untuk grup ini akan ditambahkan di tahap berikutnya.',
+        );
+      case 2:
+        return _buildMembersTab();
+      case 3:
+        return _buildSettingsTab();
+      default:
+        return const SizedBox.shrink();
+    }
+  }
+
+  Widget _buildMembersTab() {
+    final theme = Theme.of(context);
+    final currentUid = SupabaseService.isInitialized
+        ? SupabaseService.client.auth.currentUser?.id
+        : null;
+
+    if (_members.isEmpty && !_isLoading) {
+      return const FeaturePlaceholderView(
+        icon: Icons.people_outline,
+        title: 'Belum Ada Anggota',
+        description: 'Daftar anggota grup akan tampil di sini.',
+      );
+    }
+
+    return RefreshIndicator(
+      onRefresh: _loadAll,
+      child: ListView.separated(
+        padding: const EdgeInsets.all(16),
+        itemCount: _members.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 8),
+        itemBuilder: (context, index) {
+          final member = _members[index];
+          final isSelf = member.userId == currentUid;
+
+          return Card(
+            child: ListTile(
+              leading: CircleAvatar(
+                backgroundColor: member.isOwner
+                    ? theme.colorScheme.primaryContainer
+                    : theme.colorScheme.surfaceContainerHighest,
+                child: Text(
+                  member.displayName[0].toUpperCase(),
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    color: member.isOwner
+                        ? theme.colorScheme.onPrimaryContainer
+                        : theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              title: Text(
+                isSelf ? '${member.displayName} (Kamu)' : member.displayName,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              subtitle: Text(member.isOwner ? 'Owner' : 'Member'),
+              trailing: (_group.isOwner && !member.isOwner)
+                  ? PopupMenuButton<String>(
+                      enabled: !_isSubmitting,
+                      onSelected: (value) {
+                        if (value == 'transfer') _transferOwnership(member);
+                        if (value == 'remove') _removeMember(member);
+                      },
+                      itemBuilder: (context) => const [
+                        PopupMenuItem(
+                          value: 'transfer',
+                          child: Text('Jadikan Owner'),
+                        ),
+                        PopupMenuItem(
+                          value: 'remove',
+                          child: Text('Keluarkan'),
+                        ),
+                      ],
+                    )
+                  : null,
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildSettingsTab() {
+    final theme = Theme.of(context);
+
+    return RefreshIndicator(
+      onRefresh: _loadAll,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Text(
+            'Informasi Grup',
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Card(
+            child: ListTile(
+              title: Text(
+                _group.name,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              subtitle: Text(
+                (_group.description != null && _group.description!.isNotEmpty)
+                    ? _group.description!
+                    : 'Tidak ada deskripsi',
+              ),
+              trailing: _group.isOwner
+                  ? IconButton(
+                      tooltip: 'Ubah Info Grup',
+                      onPressed: _isSubmitting ? null : _editGroupInfo,
+                      icon: const Icon(Icons.edit_outlined),
+                    )
+                  : null,
+            ),
+          ),
+          const SizedBox(height: 20),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Kode Undangan',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              if (_group.isOwner)
+                FilledButton.tonalIcon(
+                  onPressed: _isSubmitting ? null : _createInvite,
+                  icon: const Icon(Icons.add),
+                  label: const Text('Buat Kode'),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (!_group.isOwner)
+            const Card(
+              child: ListTile(
+                leading: Icon(Icons.lock_outline),
+                title: Text('Hanya Owner yang dapat mengelola undangan'),
+              ),
+            )
+          else if (_invites.isEmpty)
+            const Card(
+              child: ListTile(
+                leading: Icon(Icons.link_off_outlined),
+                title: Text('Belum ada kode undangan aktif'),
+                subtitle: Text('Ketuk "Buat Kode" untuk mengundang anggota.'),
+              ),
+            )
+          else
+            Card(
+              child: Column(
+                children: [
+                  for (var i = 0; i < _invites.length; i++) ...[
+                    if (i > 0) const Divider(height: 1),
+                    ListTile(
+                      leading: const Icon(Icons.vpn_key_outlined),
+                      title: Text(
+                        _invites[i].code,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: 1.5,
+                        ),
+                      ),
+                      subtitle: Text(
+                        _invites[i].isActive
+                            ? 'Dipakai ${_invites[i].usesCount}x'
+                            : 'Kedaluwarsa',
+                      ),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            tooltip: 'Salin Kode',
+                            onPressed: () {
+                              Clipboard.setData(
+                                ClipboardData(text: _invites[i].code),
+                              );
+                              _showSnack('Kode ${_invites[i].code} disalin.');
+                            },
+                            icon: const Icon(Icons.copy_outlined),
+                          ),
+                          IconButton(
+                            tooltip: 'Cabut Kode',
+                            onPressed: _isSubmitting
+                                ? null
+                                : () => _revokeInvite(_invites[i]),
+                            icon: const Icon(Icons.delete_outline),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          const SizedBox(height: 20),
+          Text(
+            'Notifikasi',
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 8),
+          const Card(
+            child: ListTile(
+              enabled: false,
+              leading: Icon(Icons.notifications_outlined),
+              title: Text('Pengingat & Notifikasi Grup'),
+              subtitle: Text('Akan dikembangkan di tahap pengingat.'),
+            ),
+          ),
+          const SizedBox(height: 24),
+          if (_group.isOwner)
+            OutlinedButton.icon(
+              onPressed: _isSubmitting ? null : _deleteGroup,
+              icon: const Icon(Icons.delete_forever_outlined),
+              label: const Text('Hapus Grup untuk Semua Anggota'),
+            )
+          else
+            OutlinedButton.icon(
+              onPressed: _isSubmitting ? null : _leaveGroup,
+              icon: const Icon(Icons.exit_to_app),
+              label: const Text('Keluar dari Grup'),
+            ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(_group.name),
+        actions: [
+          if (_currentTabIndex == 0 || _currentTabIndex == 2)
+            IconButton(
+              tooltip: 'Segarkan',
+              onPressed: _isLoading ? null : _loadAll,
+              icon: const Icon(Icons.refresh),
+            ),
+        ],
+      ),
+      body: Column(
+        children: [
+          if (_isLoading || _isSubmitting) const LinearProgressIndicator(),
+          Expanded(child: _buildBody()),
+        ],
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _currentTabIndex,
+        onDestinationSelected: (index) {
+          setState(() => _currentTabIndex = index);
+        },
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.calendar_month_outlined),
+            selectedIcon: Icon(Icons.calendar_month),
+            label: 'Kalender',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.assignment_outlined),
+            selectedIcon: Icon(Icons.assignment),
+            label: 'Tugas',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.people_outline),
+            selectedIcon: Icon(Icons.people),
+            label: 'Anggota',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.settings_outlined),
+            selectedIcon: Icon(Icons.settings),
+            label: 'Pengaturan',
+          ),
+        ],
+      ),
+    );
+  }
+}

@@ -1,0 +1,551 @@
+import 'dart:math';
+
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../../../core/database/cache_schema.dart';
+import '../../../core/database/local_database.dart';
+import '../../../core/database/supabase_service.dart';
+import '../../calendar/models/group_schedule.dart';
+import '../../calendar/models/schedule_change.dart';
+import '../models/group_invite.dart';
+import '../models/group_member.dart';
+import '../models/study_group.dart';
+
+class GroupCalendarData {
+  const GroupCalendarData({required this.schedules, required this.changes});
+
+  final List<GroupSchedule> schedules;
+  final List<ScheduleChange> changes;
+}
+
+// CRUD grup, anggota, undangan, dan jadwal per grup
+class GroupService {
+  GroupService._();
+
+  static final GroupService instance = GroupService._();
+
+  SupabaseClient get _client => SupabaseService.client;
+
+  String _requireUserId() {
+    final userId = _client.auth.currentUser?.id;
+    if (userId == null) {
+      throw StateError('Sesi login tidak ditemukan. Silakan login ulang.');
+    }
+    return userId;
+  }
+
+  Future<List<StudyGroup>> getCachedFolderGroups(String folderId) async {
+    final userId = _client.auth.currentUser?.id;
+    if (userId == null) return [];
+
+    final folderGroupRows = await LocalDatabase.instance.queryRows(
+      CacheSchema.tableFolderGroups,
+      where: 'folder_id = ?',
+      whereArgs: [folderId],
+    );
+
+    final groupIds = folderGroupRows
+        .map((r) => r['group_id'] as String?)
+        .whereType<String>()
+        .toSet()
+        .toList();
+    if (groupIds.isEmpty) return [];
+
+    final placeholders = List.filled(groupIds.length, '?').join(', ');
+    final groupRows = await LocalDatabase.instance.queryRows(
+      CacheSchema.tableGroups,
+      where: 'id IN ($placeholders) AND deleted_at IS NULL',
+      whereArgs: groupIds,
+      orderBy: 'name ASC',
+    );
+
+    final memberRows = await LocalDatabase.instance.queryRows(
+      CacheSchema.tableGroupMembers,
+      where: 'user_id = ? AND group_id IN ($placeholders)',
+      whereArgs: [userId, ...groupIds],
+    );
+
+    final roleByGroupId = {
+      for (final row in memberRows)
+        row['group_id'] as String: (row['role'] as String?) ?? 'member',
+    };
+
+    return groupRows.map((row) {
+      final map = Map<String, dynamic>.from(row);
+      final id = map['id'] as String;
+      return StudyGroup.fromMap(map, myRole: roleByGroupId[id] ?? 'member');
+    }).toList();
+  }
+
+  Future<List<StudyGroup>> fetchFolderGroups(String folderId) async {
+    final userId = _requireUserId();
+
+    final folderGroupRows = List<Map<String, dynamic>>.from(
+      await _client
+          .from(CacheSchema.tableFolderGroups)
+          .select('id, folder_id, group_id, created_at')
+          .eq('folder_id', folderId),
+    );
+    await _replaceCache(
+      CacheSchema.tableFolderGroups,
+      folderGroupRows,
+      where: 'folder_id = ?',
+      whereArgs: [folderId],
+      cacheKey: 'folder_groups_$folderId',
+    );
+
+    final groupIds = folderGroupRows
+        .map((r) => r['group_id'] as String?)
+        .whereType<String>()
+        .toSet()
+        .toList();
+    if (groupIds.isEmpty) return [];
+
+    final groupRows = List<Map<String, dynamic>>.from(
+      await _client
+          .from(CacheSchema.tableGroups)
+          .select(
+            'id, name, description, created_by, deleted_at, created_at, updated_at',
+          )
+          .inFilter('id', groupIds)
+          .isFilter('deleted_at', null)
+          .order('name', ascending: true),
+    );
+    await _upsertCache(CacheSchema.tableGroups, groupRows);
+
+    final memberRows = List<Map<String, dynamic>>.from(
+      await _client
+          .from(CacheSchema.tableGroupMembers)
+          .select('id, group_id, user_id, role, joined_at')
+          .eq('user_id', userId)
+          .inFilter('group_id', groupIds),
+    );
+    await _upsertCache(CacheSchema.tableGroupMembers, memberRows);
+
+    final roleByGroupId = {
+      for (final row in memberRows)
+        row['group_id'] as String: (row['role'] as String?) ?? 'member',
+    };
+
+    return groupRows.map((row) {
+      final id = row['id'] as String;
+      return StudyGroup.fromMap(row, myRole: roleByGroupId[id] ?? 'member');
+    }).toList();
+  }
+
+  Future<StudyGroup> createGroupInFolder({
+    required String folderId,
+    required String name,
+    String? description,
+  }) async {
+    _requireUserId();
+    final trimmedName = name.trim();
+    if (trimmedName.isEmpty) {
+      throw ArgumentError('Nama grup tidak boleh kosong.');
+    }
+
+    final cleanDesc = description?.trim();
+
+    final response = await _client.rpc(
+      'create_group_in_folder',
+      params: {
+        'p_folder_id': folderId,
+        'p_name': trimmedName,
+        'p_description': cleanDesc == null || cleanDesc.isEmpty
+            ? null
+            : cleanDesc,
+      },
+    );
+    final result = Map<String, dynamic>.from(response as Map);
+    final groupRow = Map<String, dynamic>.from(result['group'] as Map);
+    final memberRow = Map<String, dynamic>.from(result['member'] as Map);
+    final folderGroupRow = Map<String, dynamic>.from(
+      result['folder_group'] as Map,
+    );
+
+    await _upsertCache(CacheSchema.tableGroups, [groupRow]);
+    await _upsertCache(CacheSchema.tableGroupMembers, [memberRow]);
+    await _upsertCache(CacheSchema.tableFolderGroups, [folderGroupRow]);
+
+    return StudyGroup.fromMap(groupRow, myRole: 'owner');
+  }
+
+  Future<StudyGroup> joinGroupByCode({
+    required String folderId,
+    required String code,
+  }) async {
+    final userId = _requireUserId();
+    final normalizedCode = code.trim().toUpperCase();
+    if (normalizedCode.isEmpty) {
+      throw ArgumentError('Kode undangan tidak boleh kosong.');
+    }
+
+    final inviteRow = await _client
+        .from(CacheSchema.tableGroupInvites)
+        .select(
+          'id, group_id, code, created_by, expires_at, max_uses, uses_count, revoked_at',
+        )
+        .eq('code', normalizedCode)
+        .maybeSingle();
+
+    if (inviteRow == null) {
+      throw StateError('Kode undangan tidak ditemukan.');
+    }
+
+    final invite = GroupInvite.fromMap(inviteRow);
+    if (!invite.isActive) {
+      throw StateError('Kode undangan sudah kedaluwarsa atau dicabut.');
+    }
+
+    final existingMember = await _client
+        .from(CacheSchema.tableGroupMembers)
+        .select('id, role')
+        .eq('group_id', invite.groupId)
+        .eq('user_id', userId)
+        .maybeSingle();
+
+    String role = 'member';
+    if (existingMember == null) {
+      final response = await _client.rpc(
+        'join_group_by_invite',
+        params: {
+          'p_group_id': invite.groupId,
+          'p_code': normalizedCode,
+        },
+      );
+      final insertedMember = Map<String, dynamic>.from(response as Map);
+      await _upsertCache(CacheSchema.tableGroupMembers, [insertedMember]);
+    } else {
+      role = (existingMember['role'] as String?) ?? 'member';
+    }
+
+    // Tautkan grup ke folder jika belum ada
+    final existingLink = await _client
+        .from(CacheSchema.tableFolderGroups)
+        .select('id')
+        .eq('folder_id', folderId)
+        .eq('group_id', invite.groupId)
+        .maybeSingle();
+
+    if (existingLink == null) {
+      final folderGroupRow = await _client
+          .from(CacheSchema.tableFolderGroups)
+          .insert({'folder_id': folderId, 'group_id': invite.groupId})
+          .select('id, folder_id, group_id, created_at')
+          .single();
+      await _upsertCache(CacheSchema.tableFolderGroups, [folderGroupRow]);
+    }
+
+    final groupRow = await _client
+        .from(CacheSchema.tableGroups)
+        .select(
+          'id, name, description, created_by, deleted_at, created_at, updated_at',
+        )
+        .eq('id', invite.groupId)
+        .isFilter('deleted_at', null)
+        .single();
+
+    await _upsertCache(CacheSchema.tableGroups, [groupRow]);
+    return StudyGroup.fromMap(groupRow, myRole: role);
+  }
+
+  Future<void> removeGroupFromFolder({
+    required String folderId,
+    required String groupId,
+  }) async {
+    await _client
+        .from(CacheSchema.tableFolderGroups)
+        .delete()
+        .eq('folder_id', folderId)
+        .eq('group_id', groupId);
+
+    try {
+      final db = await LocalDatabase.instance.database;
+      await db.delete(
+        CacheSchema.tableFolderGroups,
+        where: 'folder_id = ? AND group_id = ?',
+        whereArgs: [folderId, groupId],
+      );
+    } catch (_) {
+      // Abaikan error cache lokal
+    }
+  }
+
+  Future<GroupCalendarData> getCachedGroupCalendar(StudyGroup group) async {
+    final scheduleRows = await LocalDatabase.instance.queryRows(
+      CacheSchema.tableSchedules,
+      where: 'group_id = ?',
+      whereArgs: [group.id],
+    );
+
+    final schedules = scheduleRows
+        .map(
+          (row) => GroupSchedule.fromMap(
+            Map<String, dynamic>.from(row),
+            groupName: group.name,
+          ),
+        )
+        .toList();
+
+    final scheduleIds = schedules.map((s) => s.id).toList();
+    if (scheduleIds.isEmpty) {
+      return const GroupCalendarData(schedules: [], changes: []);
+    }
+
+    final placeholders = List.filled(scheduleIds.length, '?').join(', ');
+    final changeRows = await LocalDatabase.instance.queryRows(
+      CacheSchema.tableScheduleChanges,
+      where: 'schedule_id IN ($placeholders)',
+      whereArgs: scheduleIds,
+    );
+
+    final changes = changeRows
+        .map((row) => ScheduleChange.fromMap(Map<String, dynamic>.from(row)))
+        .toList();
+
+    return GroupCalendarData(schedules: schedules, changes: changes);
+  }
+
+  Future<GroupCalendarData> fetchGroupCalendar(StudyGroup group) async {
+    final scheduleRows = List<Map<String, dynamic>>.from(
+      await _client
+          .from(CacheSchema.tableSchedules)
+          .select(
+            'id, group_id, title, description, location, day_of_week, '
+            'start_time, end_time, starts_on, ends_on, created_by, '
+            'created_at, updated_at, version',
+          )
+          .eq('group_id', group.id),
+    );
+    await _replaceCache(
+      CacheSchema.tableSchedules,
+      scheduleRows,
+      where: 'group_id = ?',
+      whereArgs: [group.id],
+      cacheKey: 'group_schedules_${group.id}',
+    );
+
+    final schedules = scheduleRows
+        .map((row) => GroupSchedule.fromMap(row, groupName: group.name))
+        .toList();
+
+    final scheduleIds = schedules.map((s) => s.id).toList();
+    if (scheduleIds.isEmpty) {
+      return const GroupCalendarData(schedules: [], changes: []);
+    }
+
+    final changeRows = List<Map<String, dynamic>>.from(
+      await _client
+          .from(CacheSchema.tableScheduleChanges)
+          .select(
+            'id, schedule_id, original_date, change_type, new_date, '
+            'new_start_time, new_end_time, new_location, note, created_by, '
+            'created_at, updated_at, version',
+          )
+          .inFilter('schedule_id', scheduleIds),
+    );
+    await _upsertCache(CacheSchema.tableScheduleChanges, changeRows);
+
+    final changes = changeRows.map(ScheduleChange.fromMap).toList();
+    return GroupCalendarData(schedules: schedules, changes: changes);
+  }
+
+  Future<List<GroupMember>> fetchGroupMembers(String groupId) async {
+    final memberRows = List<Map<String, dynamic>>.from(
+      await _client
+          .from(CacheSchema.tableGroupMembers)
+          .select('id, group_id, user_id, role, joined_at')
+          .eq('group_id', groupId)
+          .order('joined_at', ascending: true),
+    );
+
+    final userIds = memberRows
+        .map((r) => r['user_id'] as String?)
+        .whereType<String>()
+        .toSet()
+        .toList();
+
+    final nameByUserId = <String, String>{};
+    if (userIds.isNotEmpty) {
+      final profileRows = List<Map<String, dynamic>>.from(
+        await _client
+            .from(CacheSchema.tableProfiles)
+            .select('id, display_name')
+            .inFilter('id', userIds),
+      );
+      for (final p in profileRows) {
+        nameByUserId[p['id'] as String] = (p['display_name'] as String?) ?? '';
+      }
+    }
+
+    final members = memberRows.map((row) {
+      final uid = row['user_id'] as String;
+      return GroupMember.fromMap(row, displayName: nameByUserId[uid] ?? '');
+    }).toList();
+
+    // Urutkan owner di paling atas
+    members.sort((a, b) {
+      if (a.isOwner != b.isOwner) return a.isOwner ? -1 : 1;
+      return a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase());
+    });
+    return members;
+  }
+
+  Future<void> removeMember({
+    required String groupId,
+    required String userId,
+  }) async {
+    await _client
+        .from(CacheSchema.tableGroupMembers)
+        .delete()
+        .eq('group_id', groupId)
+        .eq('user_id', userId);
+  }
+
+  Future<void> transferOwnership({
+    required String groupId,
+    required String newOwnerUserId,
+  }) async {
+    final currentOwnerId = _requireUserId();
+    if (currentOwnerId == newOwnerUserId) return;
+
+    await _client.rpc(
+      'transfer_group_ownership',
+      params: {
+        'p_group_id': groupId,
+        'p_new_owner_user_id': newOwnerUserId,
+      },
+    );
+  }
+
+  Future<void> leaveGroup(String groupId) async {
+    final userId = _requireUserId();
+    await _client
+        .from(CacheSchema.tableGroupMembers)
+        .delete()
+        .eq('group_id', groupId)
+        .eq('user_id', userId);
+  }
+
+  Future<StudyGroup> updateGroupInfo({
+    required String groupId,
+    required String name,
+    String? description,
+    required String myRole,
+  }) async {
+    final trimmedName = name.trim();
+    if (trimmedName.isEmpty) {
+      throw ArgumentError('Nama grup tidak boleh kosong.');
+    }
+    final cleanDesc = description?.trim();
+
+    final row = await _client
+        .from(CacheSchema.tableGroups)
+        .update({
+          'name': trimmedName,
+          'description': (cleanDesc == null || cleanDesc.isEmpty)
+              ? null
+              : cleanDesc,
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        })
+        .eq('id', groupId)
+        .select(
+          'id, name, description, created_by, deleted_at, created_at, updated_at',
+        )
+        .single();
+
+    await _upsertCache(CacheSchema.tableGroups, [row]);
+    return StudyGroup.fromMap(row, myRole: myRole);
+  }
+
+  Future<void> deleteGroup(String groupId) async {
+    await _client.rpc(
+      'soft_delete_group',
+      params: {'p_group_id': groupId},
+    );
+
+    try {
+      final db = await LocalDatabase.instance.database;
+      await db.delete(
+        CacheSchema.tableGroups,
+        where: 'id = ?',
+        whereArgs: [groupId],
+      );
+    } catch (_) {
+      // Abaikan error cache lokal
+    }
+  }
+
+  Future<List<GroupInvite>> fetchGroupInvites(String groupId) async {
+    final rows = List<Map<String, dynamic>>.from(
+      await _client
+          .from(CacheSchema.tableGroupInvites)
+          .select(
+            'id, group_id, code, created_by, expires_at, max_uses, uses_count, revoked_at',
+          )
+          .eq('group_id', groupId)
+          .isFilter('revoked_at', null)
+          .order('created_at', ascending: false),
+    );
+    return rows.map(GroupInvite.fromMap).toList();
+  }
+
+  Future<GroupInvite> createInvite(String groupId) async {
+    final userId = _requireUserId();
+    final code = _generateInviteCode();
+
+    final row = await _client
+        .from(CacheSchema.tableGroupInvites)
+        .insert({'group_id': groupId, 'code': code, 'created_by': userId})
+        .select(
+          'id, group_id, code, created_by, expires_at, max_uses, uses_count, revoked_at',
+        )
+        .single();
+
+    return GroupInvite.fromMap(row);
+  }
+
+  Future<void> revokeInvite(String inviteId) async {
+    await _client
+        .from(CacheSchema.tableGroupInvites)
+        .update({'revoked_at': DateTime.now().toUtc().toIso8601String()})
+        .eq('id', inviteId);
+  }
+
+  String _generateInviteCode() {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    final random = Random.secure();
+    return List.generate(6, (_) => chars[random.nextInt(chars.length)]).join();
+  }
+
+  Future<void> _replaceCache(
+    String table,
+    List<Map<String, dynamic>> rows, {
+    required String where,
+    required List<Object?> whereArgs,
+    required String cacheKey,
+  }) async {
+    try {
+      await LocalDatabase.instance.replaceRows(
+        table,
+        rows,
+        where: where,
+        whereArgs: whereArgs,
+        cacheKey: cacheKey,
+      );
+    } catch (_) {
+      // Abaikan error cache lokal
+    }
+  }
+
+  Future<void> _upsertCache(
+    String table,
+    List<Map<String, dynamic>> rows,
+  ) async {
+    try {
+      await LocalDatabase.instance.upsertRows(table, rows);
+    } catch (_) {
+      // Abaikan error cache lokal
+    }
+  }
+}

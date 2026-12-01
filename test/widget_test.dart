@@ -15,6 +15,9 @@ import 'package:project_cc/features/calendar/utils/schedule_resolver.dart';
 import 'package:project_cc/features/folders/models/semester_folder.dart';
 import 'package:project_cc/features/folders/pages/folder_detail_page.dart';
 import 'package:project_cc/features/folders/widgets/folder_name_dialog.dart';
+import 'package:project_cc/features/groups/models/study_group.dart';
+import 'package:project_cc/features/groups/pages/group_detail_page.dart';
+import 'package:project_cc/features/groups/widgets/group_form_dialog.dart';
 import 'package:project_cc/main.dart';
 
 void main() {
@@ -104,7 +107,9 @@ void main() {
 
     await tester.tap(find.text('Grup'));
     await tester.pumpAndSettle();
-    expect(find.text('Grup di Semester 6'), findsOneWidget);
+    expect(find.text('Buat Grup'), findsOneWidget);
+    expect(find.text('Gabung Kode'), findsOneWidget);
+    expect(find.text('Belum Ada Grup di Semester 6'), findsOneWidget);
 
     await tester.tap(find.text('Tugas'));
     await tester.pumpAndSettle();
@@ -113,6 +118,71 @@ void main() {
     await tester.tap(find.text('Kehadiran'));
     await tester.pumpAndSettle();
     expect(find.text('Kehadiran Pribadi'), findsOneWidget);
+  });
+
+  testWidgets('GroupDetailPage renders 4 tabs including Anggota and Pengaturan', (
+    WidgetTester tester,
+  ) async {
+    const group = StudyGroup(
+      id: 'g-1',
+      name: 'Pemrograman Mobile',
+      createdBy: 'u-1',
+      myRole: 'owner',
+    );
+
+    await tester.pumpWidget(
+      const MaterialApp(home: GroupDetailPage(group: group)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Pemrograman Mobile'), findsOneWidget);
+    expect(find.byType(TableCalendar<CalendarEvent>), findsOneWidget);
+
+    await tester.tap(find.text('Anggota'));
+    await tester.pumpAndSettle();
+    expect(find.text('Belum Ada Anggota'), findsOneWidget);
+
+    await tester.tap(find.text('Pengaturan'));
+    await tester.pumpAndSettle();
+    expect(find.text('Kode Undangan'), findsOneWidget);
+    expect(find.text('Buat Kode'), findsOneWidget);
+    expect(find.text('Pengingat & Notifikasi Grup'), findsOneWidget);
+  });
+
+  testWidgets('GroupFormDialog submits and disposes cleanly', (
+    WidgetTester tester,
+  ) async {
+    GroupFormResult? result;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: ElevatedButton(
+                onPressed: () async {
+                  result = await GroupFormDialog.show(
+                    context,
+                    title: 'Buat Grup Baru',
+                    confirmLabel: 'Buat',
+                  );
+                },
+                child: const Text('Buka'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Buka'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextFormField).first, 'Basis Data');
+    await tester.tap(find.text('Buat'));
+    await tester.pumpAndSettle();
+
+    expect(result?.name, 'Basis Data');
   });
 
   test('ScheduleResolver expands weekly schedules and applies exceptions', () {
