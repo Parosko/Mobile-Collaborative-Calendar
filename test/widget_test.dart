@@ -1,19 +1,26 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:table_calendar/table_calendar.dart';
 
 import 'package:project_cc/core/theme/app_colors.dart';
 import 'package:project_cc/core/theme/app_theme.dart';
 import 'package:project_cc/features/auth/pages/login_page.dart';
 import 'package:project_cc/features/auth/pages/register_page.dart';
+import 'package:project_cc/features/calendar/models/calendar_event.dart';
+import 'package:project_cc/features/calendar/models/group_schedule.dart';
+import 'package:project_cc/features/calendar/models/schedule_change.dart';
+import 'package:project_cc/features/calendar/utils/schedule_resolver.dart';
 import 'package:project_cc/features/folders/models/semester_folder.dart';
 import 'package:project_cc/features/folders/pages/folder_detail_page.dart';
 import 'package:project_cc/features/folders/widgets/folder_name_dialog.dart';
 import 'package:project_cc/main.dart';
 
 void main() {
-  setUpAll(() {
+  setUpAll(() async {
     GoogleFonts.config.allowRuntimeFetching = false;
+    await initializeDateFormatting('id_ID');
   });
 
   test('AppTheme uses standardized ColorScheme and Poppins typography', () {
@@ -72,7 +79,7 @@ void main() {
     expect(find.text('Konfirmasi Password'), findsOneWidget);
   });
 
-  testWidgets('FolderDetailPage displays folder name and empty group state', (
+  testWidgets('FolderDetailPage displays folder name, calendar, and empty group state', (
     WidgetTester tester,
   ) async {
     const folder = SemesterFolder(
@@ -84,9 +91,66 @@ void main() {
     await tester.pumpWidget(
       const MaterialApp(home: FolderDetailPage(folder: folder)),
     );
+    await tester.pumpAndSettle();
 
     expect(find.text('Semester 6'), findsOneWidget);
-    expect(find.text('Belum Ada Grup di Folder Ini'), findsOneWidget);
+    expect(find.byType(TableCalendar<CalendarEvent>), findsOneWidget);
+    expect(
+      find.textContaining('Belum ada grup di folder ini.'),
+      findsOneWidget,
+    );
+  });
+
+  test('ScheduleResolver expands weekly schedules and applies exceptions', () {
+    // 2026-12-07 adalah hari Senin (dayOfWeek = 1)
+    final schedules = [
+      GroupSchedule(
+        id: 's-1',
+        groupId: 'g-1',
+        groupName: 'Pemrograman Mobile',
+        title: 'Kuliah Mobile',
+        location: 'Lab 1',
+        dayOfWeek: 1,
+        startTime: '08:00',
+        endTime: '10:00',
+        startsOn: DateTime(2026, 12, 1),
+      ),
+    ];
+
+    final changes = [
+      ScheduleChange(
+        id: 'c-1',
+        scheduleId: 's-1',
+        originalDate: DateTime(2026, 12, 7),
+        changeType: 'cancelled',
+        note: 'Dosen berhalangan',
+      ),
+      ScheduleChange(
+        id: 'c-2',
+        scheduleId: 's-1',
+        originalDate: DateTime(2026, 12, 14),
+        changeType: 'rescheduled',
+        newDate: DateTime(2026, 12, 15),
+        newStartTime: '13:00',
+        newEndTime: '15:00',
+        newLocation: 'Ruang 202',
+      ),
+    ];
+
+    final resolved = ScheduleResolver.resolveForRange(
+      schedules: schedules,
+      changes: changes,
+      rangeStart: DateTime(2026, 12, 1),
+      rangeEnd: DateTime(2026, 12, 31),
+    );
+
+    expect(resolved[DateTime(2026, 12, 7)]?.single.isCancelled, isTrue);
+    expect(resolved[DateTime(2026, 12, 14)], isNull);
+    expect(resolved[DateTime(2026, 12, 15)]?.single.isRescheduled, isTrue);
+    expect(resolved[DateTime(2026, 12, 15)]?.single.startTime, '13:00');
+    expect(resolved[DateTime(2026, 12, 15)]?.single.location, 'Ruang 202');
+    expect(resolved[DateTime(2026, 12, 21)]?.single.isCancelled, isFalse);
+    expect(resolved[DateTime(2026, 12, 21)]?.single.startTime, '08:00');
   });
 
   testWidgets('FolderNameDialog submits and disposes cleanly', (

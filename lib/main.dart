@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/date_symbol_data_local.dart';
 
 import 'core/config/env_config.dart';
 import 'core/database/supabase_service.dart';
@@ -7,6 +8,7 @@ import 'features/auth/widgets/auth_gate.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await initializeDateFormatting('id_ID');
 
   String? envError;
   bool supabaseReady = false;
