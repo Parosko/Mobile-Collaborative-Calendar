@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/widgets/confirm_dialog.dart';
+import '../../folders/models/semester_folder.dart';
+import '../../folders/services/semester_folder_service.dart';
 import '../models/study_group.dart';
 import '../pages/group_detail_page.dart';
 import '../services/group_service.dart';
@@ -80,27 +82,88 @@ class _FolderGroupsTabState extends State<FolderGroupsTab> {
     }
   }
 
-  Future<void> _removeFromFolder(StudyGroup group) async {
+  Future<void> _moveToFolder(StudyGroup group) async {
+    setState(() => _isSubmitting = true);
+    try {
+      final folders = await SemesterFolderService.instance.fetchRemoteFolders();
+      if (!mounted) return;
+
+      final destinations = folders
+          .where((folder) => folder.id != widget.folderId)
+          .toList();
+      if (destinations.isEmpty) {
+        _showSnack('Buat folder lain terlebih dahulu untuk memindahkan grup.');
+        return;
+      }
+
+      final destination = await showDialog<SemesterFolder>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Pindahkan Grup'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final folder in destinations)
+                  ListTile(
+                    leading: const Icon(Icons.folder_outlined),
+                    title: Text(folder.name),
+                    onTap: () => Navigator.of(dialogContext).pop(folder),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Batal'),
+            ),
+          ],
+        ),
+      );
+      if (destination == null || !mounted) return;
+
+      await GroupService.instance.moveGroupToFolder(
+        groupId: group.id,
+        sourceFolderId: widget.folderId,
+        targetFolderId: destination.id,
+      );
+      if (!mounted) return;
+      await widget.onRefresh();
+      if (mounted) {
+        _showSnack('Grup dipindahkan ke folder ${destination.name}.');
+      }
+    } catch (e) {
+      if (!mounted) return;
+      _showSnack('Gagal memindahkan grup: $e');
+    } finally {
+      if (mounted) {
+        setState(() => _isSubmitting = false);
+      }
+    }
+  }
+
+  Future<void> _deleteGroup(StudyGroup group) async {
     final confirmed = await showConfirmDialog(
       context,
-      title: 'Keluarkan dari Folder',
+      title: 'Hapus Grup',
       message:
-          'Keluarkan "${group.name}" dari folder ${widget.folderName}? Grup tidak akan terhapus.',
-      confirmLabel: 'Keluarkan',
+          'Hapus "${group.name}" untuk seluruh anggota? Grup tidak akan tersedia lagi bagi siapa pun.',
+      confirmLabel: 'Hapus',
     );
     if (!confirmed || !mounted) return;
 
     setState(() => _isSubmitting = true);
     try {
-      await GroupService.instance.removeGroupFromFolder(
-        folderId: widget.folderId,
-        groupId: group.id,
-      );
+      await GroupService.instance.deleteGroup(group.id);
       if (!mounted) return;
       await widget.onRefresh();
+      if (mounted) {
+        _showSnack('Grup "${group.name}" telah dihapus.');
+      }
     } catch (e) {
       if (!mounted) return;
-      _showSnack('Gagal mengeluarkan grup: $e');
+      _showSnack('Gagal menghapus grup: $e');
     } finally {
       if (mounted) {
         setState(() => _isSubmitting = false);
@@ -216,13 +279,27 @@ class _FolderGroupsTabState extends State<FolderGroupsTab> {
                           trailing: PopupMenuButton<String>(
                             enabled: !busy,
                             onSelected: (value) {
-                              if (value == 'remove') _removeFromFolder(group);
+                              if (value == 'move') _moveToFolder(group);
+                              if (value == 'delete') _deleteGroup(group);
                             },
-                            itemBuilder: (context) => const [
-                              PopupMenuItem(
-                                value: 'remove',
-                                child: Text('Keluarkan dari Folder'),
+                            itemBuilder: (context) => [
+                              const PopupMenuItem(
+                                value: 'move',
+                                child: ListTile(
+                                  leading: Icon(Icons.drive_file_move_outline),
+                                  title: Text('Pindahkan ke Folder'),
+                                  contentPadding: EdgeInsets.zero,
+                                ),
                               ),
+                              if (group.isOwner)
+                                const PopupMenuItem(
+                                  value: 'delete',
+                                  child: ListTile(
+                                    leading: Icon(Icons.delete_outline),
+                                    title: Text('Hapus Grup'),
+                                    contentPadding: EdgeInsets.zero,
+                                  ),
+                                ),
                             ],
                           ),
                         ),

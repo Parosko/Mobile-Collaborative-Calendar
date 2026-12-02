@@ -120,7 +120,14 @@ class GroupService {
           .eq('user_id', userId)
           .inFilter('group_id', groupIds),
     );
-    await _upsertCache(CacheSchema.tableGroupMembers, memberRows);
+    final memberPlaceholders = List.filled(groupIds.length, '?').join(', ');
+    await _replaceCache(
+      CacheSchema.tableGroupMembers,
+      memberRows,
+      where: 'user_id = ? AND group_id IN ($memberPlaceholders)',
+      whereArgs: [userId, ...groupIds],
+      cacheKey: 'folder_group_members_$folderId',
+    );
 
     final roleByGroupId = {
       for (final row in memberRows)
@@ -249,22 +256,28 @@ class GroupService {
     return StudyGroup.fromMap(groupRow, myRole: role);
   }
 
-  Future<void> removeGroupFromFolder({
-    required String folderId,
+  Future<void> moveGroupToFolder({
     required String groupId,
+    required String sourceFolderId,
+    required String targetFolderId,
   }) async {
-    await _client
-        .from(CacheSchema.tableFolderGroups)
-        .delete()
-        .eq('folder_id', folderId)
-        .eq('group_id', groupId);
+    final response = await _client.rpc(
+      'move_group_between_folders',
+      params: {
+        'p_group_id': groupId,
+        'p_source_folder_id': sourceFolderId,
+        'p_target_folder_id': targetFolderId,
+      },
+    );
+    final targetLink = Map<String, dynamic>.from(response as Map);
+    await _upsertCache(CacheSchema.tableFolderGroups, [targetLink]);
 
     try {
       final db = await LocalDatabase.instance.database;
       await db.delete(
         CacheSchema.tableFolderGroups,
         where: 'folder_id = ? AND group_id = ?',
-        whereArgs: [folderId, groupId],
+        whereArgs: [sourceFolderId, groupId],
       );
     } catch (_) {
       // Abaikan error cache lokal
@@ -349,6 +362,89 @@ class GroupService {
     final changes = changeRows.map(ScheduleChange.fromMap).toList();
     return GroupCalendarData(schedules: schedules, changes: changes);
   }
+
+  Future<GroupSchedule> createGroupSchedule({
+    required StudyGroup group,
+    required String title,
+    required int dayOfWeek,
+    required String startTime,
+    required String endTime,
+    required DateTime startsOn,
+    String? description,
+    String? location,
+    DateTime? endsOn,
+  }) async {
+    final userId = _requireUserId();
+    final cleanTitle = title.trim();
+    if (cleanTitle.isEmpty) {
+      throw ArgumentError('Nama jadwal tidak boleh kosong.');
+    }
+    if (dayOfWeek < 0 || dayOfWeek > 6) {
+      throw ArgumentError('Hari jadwal tidak valid.');
+    }
+
+    final normalizedStartTime = _normalizeScheduleTime(startTime);
+    final normalizedEndTime = _normalizeScheduleTime(endTime);
+    if (normalizedStartTime.compareTo(normalizedEndTime) >= 0) {
+      throw ArgumentError('Jam selesai harus setelah jam mulai.');
+    }
+    final startDate = DateTime(startsOn.year, startsOn.month, startsOn.day);
+    final endDate = endsOn == null
+        ? null
+        : DateTime(endsOn.year, endsOn.month, endsOn.day);
+    if (endDate != null && endDate.isBefore(startDate)) {
+      throw ArgumentError('Tanggal akhir tidak boleh sebelum tanggal mulai.');
+    }
+
+    String? cleanOptional(String? value) {
+      final trimmed = value?.trim();
+      return trimmed == null || trimmed.isEmpty ? null : trimmed;
+    }
+
+    final row = await _client
+        .from(CacheSchema.tableSchedules)
+        .insert({
+          'group_id': group.id,
+          'title': cleanTitle,
+          'description': cleanOptional(description),
+          'location': cleanOptional(location),
+          'day_of_week': dayOfWeek,
+          'start_time': normalizedStartTime,
+          'end_time': normalizedEndTime,
+          'starts_on': _formatDateOnly(startDate),
+          'ends_on': endDate == null ? null : _formatDateOnly(endDate),
+          'created_by': userId,
+        })
+        .select(
+          'id, group_id, title, description, location, day_of_week, '
+          'start_time, end_time, starts_on, ends_on, created_by, '
+          'created_at, updated_at, version',
+        )
+        .single();
+
+    await _upsertCache(CacheSchema.tableSchedules, [row]);
+    return GroupSchedule.fromMap(row, groupName: group.name);
+  }
+
+  String _normalizeScheduleTime(String raw) {
+    final parts = raw.split(':');
+    if (parts.length < 2) {
+      throw ArgumentError('Format waktu jadwal tidak valid.');
+    }
+    final hour = int.tryParse(parts[0]);
+    final minute = int.tryParse(parts[1]);
+    if (hour == null || minute == null || hour < 0 || hour > 23 ||
+        minute < 0 || minute > 59) {
+      throw ArgumentError('Format waktu jadwal tidak valid.');
+    }
+    return '${hour.toString().padLeft(2, '0')}:'
+        '${minute.toString().padLeft(2, '0')}:00';
+  }
+
+  String _formatDateOnly(DateTime date) =>
+      '${date.year.toString().padLeft(4, '0')}-'
+      '${date.month.toString().padLeft(2, '0')}-'
+      '${date.day.toString().padLeft(2, '0')}';
 
   Future<List<GroupMember>> fetchGroupMembers(String groupId) async {
     final memberRows = List<Map<String, dynamic>>.from(

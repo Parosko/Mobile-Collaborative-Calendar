@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../../core/database/supabase_service.dart';
 import '../../../core/widgets/confirm_dialog.dart';
 import '../../../core/widgets/feature_placeholder_view.dart';
+import '../../calendar/widgets/schedule_form_dialog.dart';
 import '../../calendar/widgets/schedule_calendar_view.dart';
 import '../models/group_invite.dart';
 import '../models/group_member.dart';
@@ -151,6 +152,39 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
       if (!mounted) return;
       setState(() => _isSubmitting = false);
       _showSnack('Gagal membuat kode undangan: $e');
+    }
+  }
+
+  Future<void> _addSchedule() async {
+    final result = await ScheduleFormDialog.show(context);
+    if (result == null || !mounted) return;
+
+    setState(() => _isSubmitting = true);
+    try {
+      final schedule = await GroupService.instance.createGroupSchedule(
+        group: _group,
+        title: result.title,
+        description: result.description,
+        location: result.location,
+        dayOfWeek: result.dayOfWeek,
+        startTime: result.startTime,
+        endTime: result.endTime,
+        startsOn: result.startsOn,
+        endsOn: result.endsOn,
+      );
+      if (!mounted) return;
+      setState(() {
+        _calendarData = GroupCalendarData(
+          schedules: [..._calendarData.schedules, schedule],
+          changes: _calendarData.changes,
+        );
+        _isSubmitting = false;
+      });
+      _showSnack('Jadwal berhasil ditambahkan.');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      _showSnack('Gagal menambahkan jadwal: $e');
     }
   }
 
@@ -549,6 +583,13 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
             ),
         ],
       ),
+      floatingActionButton: _currentTabIndex == 0
+          ? FloatingActionButton.extended(
+              onPressed: _isSubmitting ? null : _addSchedule,
+              icon: const Icon(Icons.add),
+              label: const Text('Tambah Jadwal'),
+            )
+          : null,
       body: Column(
         children: [
           if (_isLoading || _isSubmitting) const LinearProgressIndicator(),

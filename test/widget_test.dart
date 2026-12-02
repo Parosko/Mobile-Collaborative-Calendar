@@ -12,12 +12,14 @@ import 'package:project_cc/features/calendar/models/calendar_event.dart';
 import 'package:project_cc/features/calendar/models/group_schedule.dart';
 import 'package:project_cc/features/calendar/models/schedule_change.dart';
 import 'package:project_cc/features/calendar/utils/schedule_resolver.dart';
+import 'package:project_cc/features/calendar/widgets/schedule_form_dialog.dart';
 import 'package:project_cc/features/folders/models/semester_folder.dart';
 import 'package:project_cc/features/folders/pages/folder_detail_page.dart';
 import 'package:project_cc/features/folders/widgets/folder_name_dialog.dart';
 import 'package:project_cc/features/groups/models/study_group.dart';
 import 'package:project_cc/features/groups/pages/group_detail_page.dart';
 import 'package:project_cc/features/groups/widgets/group_form_dialog.dart';
+import 'package:project_cc/features/groups/widgets/folder_groups_tab.dart';
 import 'package:project_cc/main.dart';
 
 void main() {
@@ -64,9 +66,7 @@ void main() {
   testWidgets('Login page renders form and navigates to Register page', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(
-      const MaterialApp(home: LoginPage()),
-    );
+    await tester.pumpWidget(const MaterialApp(home: LoginPage()));
 
     expect(find.text('Masuk ke Akun'), findsOneWidget);
     expect(find.text('Email'), findsOneWidget);
@@ -82,45 +82,78 @@ void main() {
     expect(find.text('Konfirmasi Password'), findsOneWidget);
   });
 
-  testWidgets('FolderDetailPage renders calendar tab and 4-item NavigationBar', (
-    WidgetTester tester,
-  ) async {
-    const folder = SemesterFolder(
-      id: 'f-1',
-      userId: 'u-1',
-      name: 'Semester 6',
-    );
+  testWidgets(
+    'FolderDetailPage renders calendar tab and 4-item NavigationBar',
+    (WidgetTester tester) async {
+      const folder = SemesterFolder(
+        id: 'f-1',
+        userId: 'u-1',
+        name: 'Semester 6',
+      );
 
-    await tester.pumpWidget(
-      const MaterialApp(home: FolderDetailPage(folder: folder)),
-    );
-    await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        const MaterialApp(home: FolderDetailPage(folder: folder)),
+      );
+      await tester.pumpAndSettle();
 
-    expect(find.text('Semester 6'), findsOneWidget);
-    expect(find.byType(TableCalendar<CalendarEvent>), findsOneWidget);
-    expect(find.text('Belum ada grup di folder ini.'), findsOneWidget);
+      expect(find.text('Semester 6'), findsOneWidget);
+      expect(find.byType(TableCalendar<CalendarEvent>), findsOneWidget);
+      expect(find.byType(FloatingActionButton), findsNothing);
+      expect(find.text('Belum ada grup di folder ini.'), findsOneWidget);
 
-    expect(find.text('Kalender'), findsOneWidget);
-    expect(find.text('Grup'), findsOneWidget);
-    expect(find.text('Tugas'), findsOneWidget);
-    expect(find.text('Kehadiran'), findsOneWidget);
+      expect(find.text('Kalender'), findsOneWidget);
+      expect(find.text('Grup'), findsOneWidget);
+      expect(find.text('Tugas'), findsOneWidget);
+      expect(find.text('Kehadiran'), findsOneWidget);
 
-    await tester.tap(find.text('Grup'));
-    await tester.pumpAndSettle();
-    expect(find.text('Buat Grup'), findsOneWidget);
-    expect(find.text('Gabung Kode'), findsOneWidget);
-    expect(find.text('Belum Ada Grup di Semester 6'), findsOneWidget);
+      await tester.tap(find.text('Grup'));
+      await tester.pumpAndSettle();
+      expect(find.text('Buat Grup'), findsOneWidget);
+      expect(find.text('Gabung Kode'), findsOneWidget);
+      expect(find.text('Belum Ada Grup di Semester 6'), findsOneWidget);
 
-    await tester.tap(find.text('Tugas'));
-    await tester.pumpAndSettle();
-    expect(find.text('Tugas Semester 6'), findsOneWidget);
+      await tester.tap(find.text('Tugas'));
+      await tester.pumpAndSettle();
+      expect(find.text('Tugas Semester 6'), findsOneWidget);
 
-    await tester.tap(find.text('Kehadiran'));
-    await tester.pumpAndSettle();
-    expect(find.text('Kehadiran Pribadi'), findsOneWidget);
-  });
+      await tester.tap(find.text('Kehadiran'));
+      await tester.pumpAndSettle();
+      expect(find.text('Kehadiran Pribadi'), findsOneWidget);
+    },
+  );
 
-  testWidgets('GroupDetailPage renders 4 tabs including Anggota and Pengaturan', (
+  testWidgets(
+    'GroupDetailPage renders 4 tabs including Anggota and Pengaturan',
+    (WidgetTester tester) async {
+      const group = StudyGroup(
+        id: 'g-1',
+        name: 'Pemrograman Mobile',
+        createdBy: 'u-1',
+        myRole: 'owner',
+      );
+
+      await tester.pumpWidget(
+        const MaterialApp(home: GroupDetailPage(group: group)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Pemrograman Mobile'), findsOneWidget);
+      expect(find.byType(TableCalendar<CalendarEvent>), findsOneWidget);
+      expect(find.byType(FloatingActionButton), findsOneWidget);
+
+      await tester.tap(find.text('Anggota'));
+      await tester.pumpAndSettle();
+      expect(find.text('Belum Ada Anggota'), findsOneWidget);
+
+      await tester.tap(find.text('Pengaturan'));
+      await tester.pumpAndSettle();
+      expect(find.text('Kode Undangan'), findsOneWidget);
+      expect(find.text('Buat Kode'), findsOneWidget);
+      expect(find.text('Pengingat & Notifikasi Grup'), findsOneWidget);
+    },
+  );
+
+  testWidgets('Group owner can move or delete a group from the folder menu', (
     WidgetTester tester,
   ) async {
     const group = StudyGroup(
@@ -131,22 +164,55 @@ void main() {
     );
 
     await tester.pumpWidget(
-      const MaterialApp(home: GroupDetailPage(group: group)),
+      MaterialApp(
+        home: Scaffold(
+          body: FolderGroupsTab(
+            folderId: 'f-1',
+            folderName: 'Semester 6',
+            groups: const [group],
+            isLoading: false,
+            onRefresh: () async {},
+          ),
+        ),
+      ),
     );
+
+    await tester.tap(find.byType(PopupMenuButton<String>));
     await tester.pumpAndSettle();
 
-    expect(find.text('Pemrograman Mobile'), findsOneWidget);
-    expect(find.byType(TableCalendar<CalendarEvent>), findsOneWidget);
+    expect(find.text('Pindahkan ke Folder'), findsOneWidget);
+    expect(find.text('Hapus Grup'), findsOneWidget);
+  });
 
-    await tester.tap(find.text('Anggota'));
-    await tester.pumpAndSettle();
-    expect(find.text('Belum Ada Anggota'), findsOneWidget);
+  testWidgets('Group member cannot delete a group from the folder menu', (
+    WidgetTester tester,
+  ) async {
+    const group = StudyGroup(
+      id: 'g-1',
+      name: 'Pemrograman Mobile',
+      createdBy: 'u-1',
+      myRole: 'member',
+    );
 
-    await tester.tap(find.text('Pengaturan'));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: FolderGroupsTab(
+            folderId: 'f-1',
+            folderName: 'Semester 6',
+            groups: const [group],
+            isLoading: false,
+            onRefresh: () async {},
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.byType(PopupMenuButton<String>));
     await tester.pumpAndSettle();
-    expect(find.text('Kode Undangan'), findsOneWidget);
-    expect(find.text('Buat Kode'), findsOneWidget);
-    expect(find.text('Pengingat & Notifikasi Grup'), findsOneWidget);
+
+    expect(find.text('Pindahkan ke Folder'), findsOneWidget);
+    expect(find.text('Hapus Grup'), findsNothing);
   });
 
   testWidgets('GroupFormDialog submits and disposes cleanly', (
@@ -183,6 +249,52 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(result?.name, 'Basis Data');
+  });
+
+  testWidgets('ScheduleFormDialog returns a validated weekly schedule', (
+    WidgetTester tester,
+  ) async {
+    ScheduleFormResult? result;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: ElevatedButton(
+                onPressed: () async {
+                  result = await ScheduleFormDialog.show(context);
+                },
+                child: const Text('Buka Form Jadwal'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Buka Form Jadwal'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Tambah'));
+    await tester.pumpAndSettle();
+    expect(find.text('Nama jadwal wajib diisi'), findsOneWidget);
+
+    await tester.enterText(
+      find.byType(TextFormField).first,
+      '  Kuliah Mobile  ',
+    );
+    await tester.ensureVisible(find.text('Tambah'));
+    await tester.tap(find.text('Tambah'));
+    await tester.pumpAndSettle();
+
+    expect(result?.title, 'Kuliah Mobile');
+    expect(result?.dayOfWeek, 1);
+    expect(result?.startTime, '09:00');
+    expect(result?.endTime, '10:00');
+    expect(result?.description, isNull);
+    expect(result?.location, isNull);
+    expect(result?.endsOn, isNull);
   });
 
   test('ScheduleResolver expands weekly schedules and applies exceptions', () {

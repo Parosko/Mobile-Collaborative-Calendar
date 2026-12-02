@@ -37,6 +37,14 @@ class FolderCalendarService {
   SupabaseClient get _client => SupabaseService.client;
 
   Future<FolderCalendarData> getCachedFolderCalendar(String folderId) async {
+    if (!SupabaseService.isInitialized) {
+      return const FolderCalendarData(groups: [], schedules: [], changes: []);
+    }
+    final userId = _client.auth.currentUser?.id;
+    if (userId == null) {
+      return const FolderCalendarData(groups: [], schedules: [], changes: []);
+    }
+
     final folderGroupRows = await LocalDatabase.instance.queryRows(
       CacheSchema.tableFolderGroups,
       where: 'folder_id = ?',
@@ -54,10 +62,24 @@ class FolderCalendarService {
     }
 
     final groupPlaceholders = List.filled(groupIds.length, '?').join(', ');
+    final memberRows = await LocalDatabase.instance.queryRows(
+      CacheSchema.tableGroupMembers,
+      where: 'user_id = ? AND group_id IN ($groupPlaceholders)',
+      whereArgs: [userId, ...groupIds],
+    );
+    final memberGroupIds = memberRows
+        .map((row) => row['group_id'] as String?)
+        .whereType<String>()
+        .toSet();
+    if (memberGroupIds.isEmpty) {
+      return const FolderCalendarData(groups: [], schedules: [], changes: []);
+    }
+
+    final memberPlaceholders = List.filled(memberGroupIds.length, '?').join(', ');
     final groupRows = await LocalDatabase.instance.queryRows(
       CacheSchema.tableGroups,
-      where: 'id IN ($groupPlaceholders) AND deleted_at IS NULL',
-      whereArgs: groupIds,
+      where: 'id IN ($memberPlaceholders) AND deleted_at IS NULL',
+      whereArgs: memberGroupIds.toList(),
       orderBy: 'name ASC',
     );
 
