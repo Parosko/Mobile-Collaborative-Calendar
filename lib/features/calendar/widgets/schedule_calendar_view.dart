@@ -23,6 +23,8 @@ class ScheduleCalendarView extends StatefulWidget {
     this.showGroupFilter = true,
     this.showGroupBadge = true,
     this.emptyStateText = 'Tidak ada jadwal pada tanggal ini.',
+    this.onEditSchedule,
+    this.onDeleteSchedule,
   });
 
   final List<JoinedGroupSummary> groups;
@@ -34,6 +36,8 @@ class ScheduleCalendarView extends StatefulWidget {
   final bool showGroupFilter;
   final bool showGroupBadge;
   final String emptyStateText;
+  final Future<void> Function(String scheduleId)? onEditSchedule;
+  final Future<void> Function(String scheduleId)? onDeleteSchedule;
 
   @override
   State<ScheduleCalendarView> createState() => _ScheduleCalendarViewState();
@@ -85,9 +89,7 @@ class _ScheduleCalendarViewState extends State<ScheduleCalendarView> {
 
     final filteredSchedules = _selectedGroupId == null
         ? widget.schedules
-        : widget.schedules
-            .where((s) => s.groupId == _selectedGroupId)
-            .toList();
+        : widget.schedules.where((s) => s.groupId == _selectedGroupId).toList();
 
     _eventsByDay = ScheduleResolver.resolveForRange(
       schedules: filteredSchedules,
@@ -230,6 +232,8 @@ class _ScheduleCalendarViewState extends State<ScheduleCalendarView> {
                 child: _CalendarEventCard(
                   event: event,
                   showGroupBadge: widget.showGroupBadge,
+                  onEditSchedule: widget.onEditSchedule,
+                  onDeleteSchedule: widget.onDeleteSchedule,
                 ),
               ),
         ],
@@ -242,10 +246,14 @@ class _CalendarEventCard extends StatelessWidget {
   const _CalendarEventCard({
     required this.event,
     required this.showGroupBadge,
+    this.onEditSchedule,
+    this.onDeleteSchedule,
   });
 
   final CalendarEvent event;
   final bool showGroupBadge;
+  final Future<void> Function(String scheduleId)? onEditSchedule;
+  final Future<void> Function(String scheduleId)? onDeleteSchedule;
 
   @override
   Widget build(BuildContext context) {
@@ -290,6 +298,38 @@ class _CalendarEventCard extends StatelessWidget {
                     ),
                   ),
                 ],
+                if (onEditSchedule != null || onDeleteSchedule != null)
+                  PopupMenuButton<String>(
+                    tooltip: 'Kelola jadwal',
+                    onSelected: (value) {
+                      if (value == 'edit') {
+                        onEditSchedule?.call(event.scheduleId);
+                      }
+                      if (value == 'delete') {
+                        onDeleteSchedule?.call(event.scheduleId);
+                      }
+                    },
+                    itemBuilder: (context) => [
+                      if (onEditSchedule != null)
+                        const PopupMenuItem(
+                          value: 'edit',
+                          child: ListTile(
+                            leading: Icon(Icons.edit_outlined),
+                            title: Text('Ubah jadwal'),
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                        ),
+                      if (onDeleteSchedule != null)
+                        const PopupMenuItem(
+                          value: 'delete',
+                          child: ListTile(
+                            leading: Icon(Icons.delete_outline),
+                            title: Text('Hapus jadwal'),
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                        ),
+                    ],
+                  ),
               ],
             ),
             const SizedBox(height: 6),

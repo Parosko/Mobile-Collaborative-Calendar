@@ -71,6 +71,9 @@ CREATE TABLE public.schedules (
   description text,
   location text,
   day_of_week smallint NOT NULL CHECK (day_of_week >= 0 AND day_of_week <= 6),
+  days_of_week smallint[] NOT NULL DEFAULT '{}'::smallint[],
+  day_times jsonb NOT NULL DEFAULT '[]'::jsonb,
+  is_recurring boolean NOT NULL DEFAULT true,
   start_time time without time zone NOT NULL,
   end_time time without time zone NOT NULL,
   starts_on date NOT NULL,
@@ -98,7 +101,7 @@ CREATE TABLE public.schedule_changes (
   updated_at timestamp with time zone NOT NULL DEFAULT now(),
   version bigint NOT NULL DEFAULT 1,
   CONSTRAINT schedule_changes_pkey PRIMARY KEY (id),
-  CONSTRAINT schedule_changes_schedule_id_fkey FOREIGN KEY (schedule_id) REFERENCES public.schedules(id),
+  CONSTRAINT schedule_changes_schedule_id_fkey FOREIGN KEY (schedule_id) REFERENCES public.schedules(id) ON DELETE CASCADE,
   CONSTRAINT schedule_changes_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id)
 );
 CREATE TABLE public.tasks (

@@ -12,6 +12,7 @@ import 'package:project_cc/features/calendar/models/calendar_event.dart';
 import 'package:project_cc/features/calendar/models/group_schedule.dart';
 import 'package:project_cc/features/calendar/models/schedule_change.dart';
 import 'package:project_cc/features/calendar/utils/schedule_resolver.dart';
+import 'package:project_cc/features/calendar/widgets/schedule_calendar_view.dart';
 import 'package:project_cc/features/calendar/widgets/schedule_form_dialog.dart';
 import 'package:project_cc/features/folders/models/semester_folder.dart';
 import 'package:project_cc/features/folders/pages/folder_detail_page.dart';
@@ -153,6 +154,62 @@ void main() {
     },
   );
 
+  testWidgets('Schedule cards expose edit and delete actions when enabled', (
+    WidgetTester tester,
+  ) async {
+    var edited = false;
+    var deleted = false;
+    final today = DateUtils.dateOnly(DateTime.now());
+    final dayOfWeek = today.weekday % 7;
+    final schedule = GroupSchedule(
+      id: 's-1',
+      groupId: 'g-1',
+      title: 'Rapat Kelompok',
+      dayOfWeek: dayOfWeek,
+      isRecurring: false,
+      startTime: '09:00',
+      endTime: '10:00',
+      startsOn: today,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ScheduleCalendarView(
+            groups: const [],
+            schedules: [schedule],
+            changes: const [],
+            showGroupFilter: false,
+            onRefresh: () async {},
+            onEditSchedule: (_) async {
+              edited = true;
+            },
+            onDeleteSchedule: (_) async {
+              deleted = true;
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Rapat Kelompok'), findsOneWidget);
+    await tester.tap(find.byType(PopupMenuButton<String>));
+    await tester.pumpAndSettle();
+    expect(find.text('Ubah jadwal'), findsOneWidget);
+    expect(find.text('Hapus jadwal'), findsOneWidget);
+
+    await tester.tap(find.text('Ubah jadwal'));
+    await tester.pumpAndSettle();
+    expect(edited, isTrue);
+
+    await tester.tap(find.byType(PopupMenuButton<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hapus jadwal'));
+    await tester.pumpAndSettle();
+    expect(deleted, isTrue);
+  });
+
   testWidgets('Group owner can move or delete a group from the folder menu', (
     WidgetTester tester,
   ) async {
@@ -251,7 +308,7 @@ void main() {
     expect(result?.name, 'Basis Data');
   });
 
-  testWidgets('ScheduleFormDialog returns a validated weekly schedule', (
+  testWidgets('ScheduleFormDialog supports multiple weekly days', (
     WidgetTester tester,
   ) async {
     ScheduleFormResult? result;
@@ -276,6 +333,11 @@ void main() {
     await tester.tap(find.text('Buka Form Jadwal'));
     await tester.pumpAndSettle();
 
+    await tester.tap(find.text('Hari'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rabu'));
+    await tester.tap(find.text('Simpan'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Tambah'));
     await tester.pumpAndSettle();
     expect(find.text('Nama jadwal wajib diisi'), findsOneWidget);
@@ -289,12 +351,130 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(result?.title, 'Kuliah Mobile');
-    expect(result?.dayOfWeek, 1);
+    expect(result?.isRecurring, isTrue);
+    expect(result?.daysOfWeek, [1, 3]);
     expect(result?.startTime, '09:00');
     expect(result?.endTime, '10:00');
     expect(result?.description, isNull);
     expect(result?.location, isNull);
     expect(result?.endsOn, isNull);
+  });
+
+  testWidgets('ScheduleFormDialog supports a one-time date', (
+    WidgetTester tester,
+  ) async {
+    ScheduleFormResult? result;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: ElevatedButton(
+                onPressed: () async {
+                  result = await ScheduleFormDialog.show(context);
+                },
+                child: const Text('Buka Form Jadwal'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Buka Form Jadwal'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byType(SwitchListTile).first);
+    await tester.pumpAndSettle();
+    expect(find.text('Tanggal jadwal'), findsOneWidget);
+    expect(find.text('Hari jadwal'), findsNothing);
+
+    await tester.enterText(
+      find.byType(TextFormField).first,
+      'Diskusi Kelompok',
+    );
+    await tester.ensureVisible(find.text('Tambah'));
+    await tester.tap(find.text('Tambah'));
+    await tester.pumpAndSettle();
+
+    expect(result?.isRecurring, isFalse);
+    expect(result?.daysOfWeek, [DateTime.now().weekday % 7]);
+    expect(result?.endsOn, isNull);
+  });
+
+  testWidgets('ScheduleFormDialog preloads independent weekday times on edit', (
+    WidgetTester tester,
+  ) async {
+    final schedule = GroupSchedule(
+      id: 's-1',
+      groupId: 'g-1',
+      title: 'Kuliah Matematika',
+      dayOfWeek: 1,
+      daysOfWeek: [1, 3],
+      dayTimes: [
+        ScheduleDayTime(dayOfWeek: 1, startTime: '08:00', endTime: '10:00'),
+        ScheduleDayTime(dayOfWeek: 3, startTime: '13:00', endTime: '15:00'),
+      ],
+      startTime: '08:00',
+      endTime: '10:00',
+      startsOn: DateTime(2026, 12, 7),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: ElevatedButton(
+                onPressed: () =>
+                    ScheduleFormDialog.show(context, initialSchedule: schedule),
+                child: const Text('Ubah Jadwal'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Ubah Jadwal'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ubah Jadwal Grup'), findsOneWidget);
+    expect(
+      tester
+          .widget<TextFormField>(find.byType(TextFormField).first)
+          .controller!
+          .text,
+      'Kuliah Matematika',
+    );
+
+    await tester.tap(find.text('Waktu per hari'));
+    await tester.pumpAndSettle();
+    expect(find.text('08:00'), findsOneWidget);
+    expect(find.text('10:00'), findsOneWidget);
+    expect(find.text('13:00'), findsOneWidget);
+    expect(find.text('15:00'), findsOneWidget);
+  });
+
+  test('GroupSchedule parses recurrence fields from the local cache', () {
+    final schedule = GroupSchedule.fromMap({
+      'id': 's-1',
+      'group_id': 'g-1',
+      'title': 'Kuliah Mobile',
+      'day_of_week': 1,
+      'days_of_week': '[1,3]',
+      'day_times':
+          '[{"day_of_week":1,"start_time":"09:00:00","end_time":"10:00:00"}]',
+      'is_recurring': 0,
+      'start_time': '09:00:00',
+      'end_time': '10:00:00',
+      'starts_on': '2026-12-07',
+    });
+
+    expect(schedule.daysOfWeek, [1, 3]);
+    expect(schedule.isRecurring, isFalse);
+    expect(schedule.dayTimes.single.startTime, '09:00');
+    expect(schedule.dayTimes.single.endTime, '10:00');
   });
 
   test('ScheduleResolver expands weekly schedules and applies exceptions', () {
@@ -307,9 +487,26 @@ void main() {
         title: 'Kuliah Mobile',
         location: 'Lab 1',
         dayOfWeek: 1,
+        daysOfWeek: [1, 3],
+        dayTimes: const [
+          ScheduleDayTime(dayOfWeek: 1, startTime: '08:00', endTime: '10:00'),
+          ScheduleDayTime(dayOfWeek: 3, startTime: '13:00', endTime: '15:00'),
+        ],
         startTime: '08:00',
         endTime: '10:00',
         startsOn: DateTime(2026, 12, 1),
+      ),
+      GroupSchedule(
+        id: 's-2',
+        groupId: 'g-1',
+        groupName: 'Pemrograman Mobile',
+        title: 'Diskusi Kelompok',
+        dayOfWeek: 2,
+        daysOfWeek: [2],
+        isRecurring: false,
+        startTime: '13:00',
+        endTime: '14:00',
+        startsOn: DateTime(2026, 12, 8),
       ),
     ];
 
@@ -342,11 +539,16 @@ void main() {
 
     expect(resolved[DateTime(2026, 12, 7)]?.single.isCancelled, isTrue);
     expect(resolved[DateTime(2026, 12, 14)], isNull);
+    expect(resolved[DateTime(2026, 12, 8)]?.single.title, 'Diskusi Kelompok');
+    expect(resolved[DateTime(2026, 12, 9)]?.single.title, 'Kuliah Mobile');
+    expect(resolved[DateTime(2026, 12, 9)]?.single.startTime, '13:00');
     expect(resolved[DateTime(2026, 12, 15)]?.single.isRescheduled, isTrue);
     expect(resolved[DateTime(2026, 12, 15)]?.single.startTime, '13:00');
     expect(resolved[DateTime(2026, 12, 15)]?.single.location, 'Ruang 202');
     expect(resolved[DateTime(2026, 12, 21)]?.single.isCancelled, isFalse);
     expect(resolved[DateTime(2026, 12, 21)]?.single.startTime, '08:00');
+    expect(resolved[DateTime(2026, 12, 23)]?.single.title, 'Kuliah Mobile');
+    expect(resolved[DateTime(2026, 12, 15)]?.length, 1);
   });
 
   testWidgets('FolderNameDialog submits and disposes cleanly', (

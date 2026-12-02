@@ -23,6 +23,10 @@ class GroupService {
   GroupService._();
 
   static final GroupService instance = GroupService._();
+  static const _scheduleColumns =
+      'id, group_id, title, description, location, day_of_week, '
+      'days_of_week, day_times, is_recurring, start_time, end_time, '
+      'starts_on, ends_on, created_by, created_at, updated_at, version';
 
   SupabaseClient get _client => SupabaseService.client;
 
@@ -215,10 +219,7 @@ class GroupService {
     if (existingMember == null) {
       final response = await _client.rpc(
         'join_group_by_invite',
-        params: {
-          'p_group_id': invite.groupId,
-          'p_code': normalizedCode,
-        },
+        params: {'p_group_id': invite.groupId, 'p_code': normalizedCode},
       );
       final insertedMember = Map<String, dynamic>.from(response as Map);
       await _upsertCache(CacheSchema.tableGroupMembers, [insertedMember]);
@@ -323,11 +324,7 @@ class GroupService {
     final scheduleRows = List<Map<String, dynamic>>.from(
       await _client
           .from(CacheSchema.tableSchedules)
-          .select(
-            'id, group_id, title, description, location, day_of_week, '
-            'start_time, end_time, starts_on, ends_on, created_by, '
-            'created_at, updated_at, version',
-          )
+          .select(_scheduleColumns)
           .eq('group_id', group.id),
     );
     await _replaceCache(
@@ -366,65 +363,197 @@ class GroupService {
   Future<GroupSchedule> createGroupSchedule({
     required StudyGroup group,
     required String title,
-    required int dayOfWeek,
-    required String startTime,
-    required String endTime,
+    required List<ScheduleDayTime> dayTimes,
+    required bool isRecurring,
     required DateTime startsOn,
     String? description,
     String? location,
     DateTime? endsOn,
   }) async {
     final userId = _requireUserId();
-    final cleanTitle = title.trim();
-    if (cleanTitle.isEmpty) {
-      throw ArgumentError('Nama jadwal tidak boleh kosong.');
-    }
-    if (dayOfWeek < 0 || dayOfWeek > 6) {
-      throw ArgumentError('Hari jadwal tidak valid.');
-    }
-
-    final normalizedStartTime = _normalizeScheduleTime(startTime);
-    final normalizedEndTime = _normalizeScheduleTime(endTime);
-    if (normalizedStartTime.compareTo(normalizedEndTime) >= 0) {
-      throw ArgumentError('Jam selesai harus setelah jam mulai.');
-    }
-    final startDate = DateTime(startsOn.year, startsOn.month, startsOn.day);
-    final endDate = endsOn == null
-        ? null
-        : DateTime(endsOn.year, endsOn.month, endsOn.day);
-    if (endDate != null && endDate.isBefore(startDate)) {
-      throw ArgumentError('Tanggal akhir tidak boleh sebelum tanggal mulai.');
-    }
-
-    String? cleanOptional(String? value) {
-      final trimmed = value?.trim();
-      return trimmed == null || trimmed.isEmpty ? null : trimmed;
-    }
-
     final row = await _client
         .from(CacheSchema.tableSchedules)
         .insert({
           'group_id': group.id,
-          'title': cleanTitle,
-          'description': cleanOptional(description),
-          'location': cleanOptional(location),
-          'day_of_week': dayOfWeek,
-          'start_time': normalizedStartTime,
-          'end_time': normalizedEndTime,
-          'starts_on': _formatDateOnly(startDate),
-          'ends_on': endDate == null ? null : _formatDateOnly(endDate),
+          ..._buildScheduleValues(
+            title: title,
+            dayTimes: dayTimes,
+            isRecurring: isRecurring,
+            startsOn: startsOn,
+            description: description,
+            location: location,
+            endsOn: endsOn,
+          ),
           'created_by': userId,
         })
-        .select(
-          'id, group_id, title, description, location, day_of_week, '
-          'start_time, end_time, starts_on, ends_on, created_by, '
-          'created_at, updated_at, version',
-        )
+        .select(_scheduleColumns)
         .single();
 
     await _upsertCache(CacheSchema.tableSchedules, [row]);
     return GroupSchedule.fromMap(row, groupName: group.name);
   }
+
+  Future<GroupSchedule> updateGroupSchedule({
+    required StudyGroup group,
+    required GroupSchedule schedule,
+    required String title,
+    required List<ScheduleDayTime> dayTimes,
+    required bool isRecurring,
+    required DateTime startsOn,
+    String? description,
+    String? location,
+    DateTime? endsOn,
+  }) async {
+    final row = await _client
+        .from(CacheSchema.tableSchedules)
+        .update({
+          ..._buildScheduleValues(
+            title: title,
+            dayTimes: dayTimes,
+            isRecurring: isRecurring,
+            startsOn: startsOn,
+            description: description,
+            location: location,
+            endsOn: endsOn,
+          ),
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+          'version': schedule.version + 1,
+        })
+        .eq('id', schedule.id)
+        .eq('group_id', group.id)
+        .eq('version', schedule.version)
+        .select(_scheduleColumns)
+        .single();
+
+    await _upsertCache(CacheSchema.tableSchedules, [row]);
+    return GroupSchedule.fromMap(row, groupName: group.name);
+  }
+
+  Future<void> deleteGroupSchedule({
+    required String groupId,
+    required String scheduleId,
+  }) async {
+    await _client
+        .from(CacheSchema.tableSchedules)
+        .delete()
+        .eq('id', scheduleId)
+        .eq('group_id', groupId)
+        .select('id')
+        .single();
+
+    try {
+      final db = await LocalDatabase.instance.database;
+      await db.transaction((txn) async {
+        await txn.delete(
+          CacheSchema.tableScheduleChanges,
+          where: 'schedule_id = ?',
+          whereArgs: [scheduleId],
+        );
+        await txn.delete(
+          CacheSchema.tableSchedules,
+          where: 'id = ?',
+          whereArgs: [scheduleId],
+        );
+      });
+    } catch (_) {
+      // Cache dihapus ulang saat sinkronisasi kalender berikutnya.
+    }
+  }
+
+  Map<String, dynamic> _buildScheduleValues({
+    required String title,
+    required List<ScheduleDayTime> dayTimes,
+    required bool isRecurring,
+    required DateTime startsOn,
+    required String? description,
+    required String? location,
+    required DateTime? endsOn,
+  }) {
+    final cleanTitle = title.trim();
+    if (cleanTitle.isEmpty) {
+      throw ArgumentError('Nama jadwal tidak boleh kosong.');
+    }
+
+    if (dayTimes.any((day) => day.dayOfWeek < 0 || day.dayOfWeek > 6)) {
+      throw ArgumentError('Hari jadwal tidak valid.');
+    }
+
+    final startDate = DateTime(startsOn.year, startsOn.month, startsOn.day);
+    final requestedDays = isRecurring
+        ? dayTimes
+        : dayTimes
+              .where((day) => day.dayOfWeek == startDate.weekday % 7)
+              .take(1)
+              .toList();
+    if (requestedDays.isEmpty) {
+      throw ArgumentError(
+        isRecurring
+            ? 'Pilih setidaknya satu hari untuk jadwal berulang.'
+            : 'Waktu untuk tanggal yang dipilih tidak ditemukan.',
+      );
+    }
+    if (requestedDays.map((day) => day.dayOfWeek).toSet().length !=
+        requestedDays.length) {
+      throw ArgumentError('Setiap hari hanya boleh memiliki satu waktu.');
+    }
+
+    final normalizedDayTimes =
+        requestedDays
+            .map(
+              (day) => ScheduleDayTime(
+                dayOfWeek: day.dayOfWeek,
+                startTime: _normalizeScheduleTime(day.startTime),
+                endTime: _normalizeScheduleTime(day.endTime),
+              ),
+            )
+            .toList()
+          ..sort(
+            (a, b) => _weekdayOrder(a.dayOfWeek) - _weekdayOrder(b.dayOfWeek),
+          );
+
+    for (final day in normalizedDayTimes) {
+      if (day.startTime.compareTo(day.endTime) >= 0) {
+        throw ArgumentError(
+          'Jam selesai pada hari ${day.dayOfWeek} harus setelah jam mulai.',
+        );
+      }
+    }
+
+    final endDate = !isRecurring || endsOn == null
+        ? null
+        : DateTime(endsOn.year, endsOn.month, endsOn.day);
+    if (endDate != null && endDate.isBefore(startDate)) {
+      throw ArgumentError('Tanggal akhir tidak boleh sebelum tanggal mulai.');
+    }
+    String? cleanOptional(String? value) {
+      final trimmed = value?.trim();
+      return trimmed == null || trimmed.isEmpty ? null : trimmed;
+    }
+
+    final firstDayTime = normalizedDayTimes.first;
+    return {
+      'title': cleanTitle,
+      'description': cleanOptional(description),
+      'location': cleanOptional(location),
+      'day_of_week': firstDayTime.dayOfWeek,
+      'days_of_week': normalizedDayTimes.map((day) => day.dayOfWeek).toList(),
+      'day_times': [
+        for (final day in normalizedDayTimes)
+          {
+            'day_of_week': day.dayOfWeek,
+            'start_time': day.startTime,
+            'end_time': day.endTime,
+          },
+      ],
+      'is_recurring': isRecurring,
+      'start_time': firstDayTime.startTime,
+      'end_time': firstDayTime.endTime,
+      'starts_on': _formatDateOnly(startDate),
+      'ends_on': endDate == null ? null : _formatDateOnly(endDate),
+    };
+  }
+
+  int _weekdayOrder(int dayOfWeek) => dayOfWeek == 0 ? 7 : dayOfWeek;
 
   String _normalizeScheduleTime(String raw) {
     final parts = raw.split(':');
@@ -433,8 +562,12 @@ class GroupService {
     }
     final hour = int.tryParse(parts[0]);
     final minute = int.tryParse(parts[1]);
-    if (hour == null || minute == null || hour < 0 || hour > 23 ||
-        minute < 0 || minute > 59) {
+    if (hour == null ||
+        minute == null ||
+        hour < 0 ||
+        hour > 23 ||
+        minute < 0 ||
+        minute > 59) {
       throw ArgumentError('Format waktu jadwal tidak valid.');
     }
     return '${hour.toString().padLeft(2, '0')}:'
@@ -507,10 +640,7 @@ class GroupService {
 
     await _client.rpc(
       'transfer_group_ownership',
-      params: {
-        'p_group_id': groupId,
-        'p_new_owner_user_id': newOwnerUserId,
-      },
+      params: {'p_group_id': groupId, 'p_new_owner_user_id': newOwnerUserId},
     );
   }
 
@@ -555,10 +685,7 @@ class GroupService {
   }
 
   Future<void> deleteGroup(String groupId) async {
-    await _client.rpc(
-      'soft_delete_group',
-      params: {'p_group_id': groupId},
-    );
+    await _client.rpc('soft_delete_group', params: {'p_group_id': groupId});
 
     try {
       final db = await LocalDatabase.instance.database;

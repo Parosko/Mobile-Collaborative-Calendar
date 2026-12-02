@@ -11,11 +11,12 @@
 /// - Tipe PostgreSQL dipetakan ke SQLite:
 ///   - uuid / text / date / time / timestamptz / enum -> TEXT
 ///   - integer / smallint / bigint / boolean (0/1)    -> INTEGER
+///   - smallint[]                                     -> TEXT (JSON)
 class CacheSchema {
   CacheSchema._();
 
   static const String databaseName = 'kalender_akademis_cache.db';
-  static const int databaseVersion = 2;
+  static const int databaseVersion = 4;
 
   // Tabel infrastruktur cache
   static const String tableCacheMeta = 'cache_meta';
@@ -122,6 +123,9 @@ class CacheSchema {
       description TEXT,
       location TEXT,
       day_of_week INTEGER NOT NULL,
+      days_of_week TEXT NOT NULL DEFAULT '[]',
+      day_times TEXT NOT NULL DEFAULT '[]',
+      is_recurring INTEGER NOT NULL DEFAULT 1,
       start_time TEXT NOT NULL,
       end_time TEXT NOT NULL,
       starts_on TEXT NOT NULL,

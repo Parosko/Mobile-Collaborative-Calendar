@@ -38,24 +38,30 @@ class ScheduleResolver {
       final dow = day.weekday % 7;
 
       for (final schedule in schedules) {
-        if (schedule.dayOfWeek != dow) continue;
+        final occursOnDay = schedule.isRecurring
+            ? schedule.effectiveDaysOfWeek.contains(dow)
+            : dateOnly(schedule.startsOn) == day;
+        if (!occursOnDay) continue;
         if (day.isBefore(schedule.startsOn)) continue;
         if (schedule.endsOn != null && day.isAfter(schedule.endsOn!)) continue;
+        final scheduleDayTime = schedule.timeForDay(dow);
 
         final change =
             changeByScheduleAndOriginal[_changeKey(schedule.id, day)];
 
         if (change != null) {
           if (change.isCancelled) {
-            eventsByDay.putIfAbsent(day, () => []).add(
+            eventsByDay
+                .putIfAbsent(day, () => [])
+                .add(
                   CalendarEvent(
                     scheduleId: schedule.id,
                     groupId: schedule.groupId,
                     groupName: schedule.groupName,
                     title: schedule.title,
                     date: day,
-                    startTime: schedule.startTime,
-                    endTime: schedule.endTime,
+                    startTime: scheduleDayTime.startTime,
+                    endTime: scheduleDayTime.endTime,
                     description: schedule.description,
                     location: schedule.location,
                     isCancelled: true,
@@ -70,15 +76,17 @@ class ScheduleResolver {
               change.newDate != null && change.newDate != day;
           if (movedToAnotherDay) continue;
 
-          eventsByDay.putIfAbsent(day, () => []).add(
+          eventsByDay
+              .putIfAbsent(day, () => [])
+              .add(
                 CalendarEvent(
                   scheduleId: schedule.id,
                   groupId: schedule.groupId,
                   groupName: schedule.groupName,
                   title: schedule.title,
                   date: day,
-                  startTime: change.newStartTime ?? schedule.startTime,
-                  endTime: change.newEndTime ?? schedule.endTime,
+                  startTime: change.newStartTime ?? scheduleDayTime.startTime,
+                  endTime: change.newEndTime ?? scheduleDayTime.endTime,
                   description: schedule.description,
                   location: change.newLocation ?? schedule.location,
                   isRescheduled: true,
@@ -88,15 +96,17 @@ class ScheduleResolver {
           continue;
         }
 
-        eventsByDay.putIfAbsent(day, () => []).add(
+        eventsByDay
+            .putIfAbsent(day, () => [])
+            .add(
               CalendarEvent(
                 scheduleId: schedule.id,
                 groupId: schedule.groupId,
                 groupName: schedule.groupName,
                 title: schedule.title,
                 date: day,
-                startTime: schedule.startTime,
-                endTime: schedule.endTime,
+                startTime: scheduleDayTime.startTime,
+                endTime: scheduleDayTime.endTime,
                 description: schedule.description,
                 location: schedule.location,
               ),
@@ -113,16 +123,20 @@ class ScheduleResolver {
 
       final schedule = scheduleById[change.scheduleId];
       if (schedule == null) continue;
+      final originalWeekday = change.originalDate.weekday % 7;
+      final originalDayTime = schedule.timeForDay(originalWeekday);
 
-      eventsByDay.putIfAbsent(targetDay, () => []).add(
+      eventsByDay
+          .putIfAbsent(targetDay, () => [])
+          .add(
             CalendarEvent(
               scheduleId: schedule.id,
               groupId: schedule.groupId,
               groupName: schedule.groupName,
               title: schedule.title,
               date: targetDay,
-              startTime: change.newStartTime ?? schedule.startTime,
-              endTime: change.newEndTime ?? schedule.endTime,
+              startTime: change.newStartTime ?? originalDayTime.startTime,
+              endTime: change.newEndTime ?? originalDayTime.endTime,
               description: schedule.description,
               location: change.newLocation ?? schedule.location,
               isRescheduled: true,

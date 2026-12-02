@@ -1,3 +1,17 @@
+import 'dart:convert';
+
+class ScheduleDayTime {
+  const ScheduleDayTime({
+    required this.dayOfWeek,
+    required this.startTime,
+    required this.endTime,
+  });
+
+  final int dayOfWeek;
+  final String startTime;
+  final String endTime;
+}
+
 // Model tabel public.schedules
 class GroupSchedule {
   const GroupSchedule({
@@ -12,7 +26,11 @@ class GroupSchedule {
     this.description,
     this.location,
     this.endsOn,
-  });
+    List<int>? daysOfWeek,
+    this.isRecurring = true,
+    this.dayTimes = const [],
+    this.version = 1,
+  }) : daysOfWeek = daysOfWeek ?? const [];
 
   final String id;
   final String groupId;
@@ -22,15 +40,34 @@ class GroupSchedule {
   final String? location;
   // 0 = Minggu .. 6 = Sabtu (sesuai PostgreSQL)
   final int dayOfWeek;
+  final List<int> daysOfWeek;
+  final bool isRecurring;
+  final List<ScheduleDayTime> dayTimes;
   final String startTime;
   final String endTime;
   final DateTime startsOn;
   final DateTime? endsOn;
+  final int version;
+
+  List<int> get effectiveDaysOfWeek =>
+      daysOfWeek.isEmpty ? [dayOfWeek] : daysOfWeek;
+
+  ScheduleDayTime timeForDay(int dayOfWeek) {
+    for (final dayTime in dayTimes) {
+      if (dayTime.dayOfWeek == dayOfWeek) return dayTime;
+    }
+    return ScheduleDayTime(
+      dayOfWeek: dayOfWeek,
+      startTime: startTime,
+      endTime: endTime,
+    );
+  }
 
   factory GroupSchedule.fromMap(
     Map<String, dynamic> map, {
     String groupName = '',
   }) {
+    final dayOfWeek = (map['day_of_week'] as num).toInt();
     return GroupSchedule(
       id: map['id'] as String,
       groupId: map['group_id'] as String,
@@ -38,12 +75,65 @@ class GroupSchedule {
       title: (map['title'] as String?) ?? '',
       description: map['description'] as String?,
       location: map['location'] as String?,
-      dayOfWeek: (map['day_of_week'] as num).toInt(),
+      dayOfWeek: dayOfWeek,
+      daysOfWeek: _parseDaysOfWeek(map['days_of_week'], dayOfWeek),
+      isRecurring: _parseIsRecurring(map['is_recurring']),
+      dayTimes: _parseDayTimes(map['day_times']),
       startTime: _normalizeTime((map['start_time'] as String?) ?? '00:00'),
       endTime: _normalizeTime((map['end_time'] as String?) ?? '00:00'),
       startsOn: _parseDateOnly(map['starts_on']) ?? DateTime.now(),
       endsOn: _parseDateOnly(map['ends_on']),
+      version: (map['version'] as num?)?.toInt() ?? 1,
     );
+  }
+
+  static List<int> _parseDaysOfWeek(Object? raw, int fallback) {
+    if (raw == null) return [fallback];
+    final decoded = raw is String ? jsonDecode(raw) : raw;
+    if (decoded is! List) return [fallback];
+    final days = decoded
+        .whereType<num>()
+        .map((day) => day.toInt())
+        .where((day) => day >= 0 && day <= 6)
+        .toSet()
+        .toList();
+    return days.isEmpty ? [fallback] : days;
+  }
+
+  static List<ScheduleDayTime> _parseDayTimes(Object? raw) {
+    if (raw == null) return const [];
+    final decoded = raw is String ? jsonDecode(raw) : raw;
+    if (decoded is! List) {
+      throw const FormatException('Nilai day_times harus berupa daftar.');
+    }
+    return decoded.map((entry) {
+      if (entry is! Map) {
+        throw const FormatException('Data waktu jadwal per hari tidak valid.');
+      }
+      final map = Map<String, dynamic>.from(entry);
+      final dayOfWeek = (map['day_of_week'] as num).toInt();
+      if (dayOfWeek < 0 || dayOfWeek > 6) {
+        throw FormatException('Hari jadwal tidak valid: $dayOfWeek');
+      }
+      return ScheduleDayTime(
+        dayOfWeek: dayOfWeek,
+        startTime: _normalizeTime(map['start_time'] as String),
+        endTime: _normalizeTime(map['end_time'] as String),
+      );
+    }).toList();
+  }
+
+  static bool _parseIsRecurring(Object? raw) {
+    if (raw == null) return true;
+    if (raw is bool) return raw;
+    if (raw is num) return raw != 0;
+    if (raw is String) {
+      final parsed = bool.tryParse(raw);
+      if (parsed != null) return parsed;
+      if (raw == '1') return true;
+      if (raw == '0') return false;
+    }
+    throw FormatException('Nilai is_recurring tidak valid: $raw');
   }
 
   static String _normalizeTime(String raw) {

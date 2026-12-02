@@ -7,10 +7,7 @@ import '../models/group_schedule.dart';
 import '../models/schedule_change.dart';
 
 class JoinedGroupSummary {
-  const JoinedGroupSummary({
-    required this.id,
-    required this.name,
-  });
+  const JoinedGroupSummary({required this.id, required this.name});
 
   final String id;
   final String name;
@@ -75,7 +72,10 @@ class FolderCalendarService {
       return const FolderCalendarData(groups: [], schedules: [], changes: []);
     }
 
-    final memberPlaceholders = List.filled(memberGroupIds.length, '?').join(', ');
+    final memberPlaceholders = List.filled(
+      memberGroupIds.length,
+      '?',
+    ).join(', ');
     final groupRows = await LocalDatabase.instance.queryRows(
       CacheSchema.tableGroups,
       where: 'id IN ($memberPlaceholders) AND deleted_at IS NULL',
@@ -97,8 +97,10 @@ class FolderCalendarService {
       return const FolderCalendarData(groups: [], schedules: [], changes: []);
     }
 
-    final activePlaceholders =
-        List.filled(activeGroupIds.length, '?').join(', ');
+    final activePlaceholders = List.filled(
+      activeGroupIds.length,
+      '?',
+    ).join(', ');
     final scheduleRows = await LocalDatabase.instance.queryRows(
       CacheSchema.tableSchedules,
       where: 'group_id IN ($activePlaceholders)',
@@ -123,8 +125,10 @@ class FolderCalendarService {
       );
     }
 
-    final schedulePlaceholders =
-        List.filled(scheduleIds.length, '?').join(', ');
+    final schedulePlaceholders = List.filled(
+      scheduleIds.length,
+      '?',
+    ).join(', ');
     final changeRows = await LocalDatabase.instance.queryRows(
       CacheSchema.tableScheduleChanges,
       where: 'schedule_id IN ($schedulePlaceholders)',
@@ -194,7 +198,8 @@ class FolderCalendarService {
           .from(CacheSchema.tableSchedules)
           .select(
             'id, group_id, title, description, location, day_of_week, '
-            'start_time, end_time, starts_on, ends_on, created_by, '
+            'days_of_week, day_times, is_recurring, start_time, end_time, '
+            'starts_on, ends_on, created_by, '
             'created_at, updated_at, version',
           )
           .inFilter('group_id', activeGroupIds),

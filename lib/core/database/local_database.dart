@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
@@ -48,15 +50,29 @@ class LocalDatabase {
           }
           await batch.commit(noResult: true);
         }
+        if (oldVersion >= 2 && oldVersion < 3) {
+          await db.execute(
+            "ALTER TABLE ${CacheSchema.tableSchedules} "
+            "ADD COLUMN days_of_week TEXT NOT NULL DEFAULT '[]'",
+          );
+          await db.execute(
+            'ALTER TABLE ${CacheSchema.tableSchedules} '
+            'ADD COLUMN is_recurring INTEGER NOT NULL DEFAULT 1',
+          );
+        }
+        if (oldVersion >= 2 && oldVersion < 4) {
+          await db.execute(
+            "ALTER TABLE ${CacheSchema.tableSchedules} "
+            "ADD COLUMN day_times TEXT NOT NULL DEFAULT '[]'",
+          );
+        }
       },
     );
   }
 
   /// Konversi nilai Map dari Supabase agar kompatibel dengan tipe SQLite
   /// (misalnya `bool` -> `1` / `0`, `DateTime` -> ISO-8601 String).
-  static Map<String, Object?> normalizeRowForSqlite(
-    Map<String, dynamic> row,
-  ) {
+  static Map<String, Object?> normalizeRowForSqlite(Map<String, dynamic> row) {
     return row.map((key, value) {
       if (value is bool) {
         return MapEntry(key, value ? 1 : 0);
@@ -64,15 +80,15 @@ class LocalDatabase {
       if (value is DateTime) {
         return MapEntry(key, value.toUtc().toIso8601String());
       }
+      if (value is List) {
+        return MapEntry(key, jsonEncode(value));
+      }
       return MapEntry(key, value as Object?);
     });
   }
 
   /// Simpan atau perbarui sekumpulan baris (upsert) ke tabel cache lokal.
-  Future<void> upsertRows(
-    String table,
-    List<Map<String, dynamic>> rows,
-  ) async {
+  Future<void> upsertRows(String table, List<Map<String, dynamic>> rows) async {
     if (rows.isEmpty) return;
     final db = await database;
     await db.transaction((txn) async {
@@ -114,15 +130,11 @@ class LocalDatabase {
         await batch.commit(noResult: true);
       }
       if (cacheKey != null) {
-        await txn.insert(
-          CacheSchema.tableCacheMeta,
-          {
-            'cache_key': cacheKey,
-            'user_id': userId,
-            'last_synced_at': DateTime.now().toUtc().toIso8601String(),
-          },
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
+        await txn.insert(CacheSchema.tableCacheMeta, {
+          'cache_key': cacheKey,
+          'user_id': userId,
+          'last_synced_at': DateTime.now().toUtc().toIso8601String(),
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
       }
     });
   }
@@ -153,15 +165,11 @@ class LocalDatabase {
   }) async {
     final db = await database;
     final timestamp = (syncedAt ?? DateTime.now()).toUtc().toIso8601String();
-    await db.insert(
-      CacheSchema.tableCacheMeta,
-      {
-        'cache_key': cacheKey,
-        'user_id': userId,
-        'last_synced_at': timestamp,
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await db.insert(CacheSchema.tableCacheMeta, {
+      'cache_key': cacheKey,
+      'user_id': userId,
+      'last_synced_at': timestamp,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   /// Ambil waktu sinkronisasi terakhir untuk sebuah resource/halaman.
@@ -183,15 +191,11 @@ class LocalDatabase {
   Future<void> putJsonCache(String cacheKey, String jsonPayload) async {
     final db = await database;
     final now = DateTime.now().toUtc().toIso8601String();
-    await db.insert(
-      CacheSchema.tableCacheEntries,
-      {
-        'cache_key': cacheKey,
-        'payload': jsonPayload,
-        'updated_at': now,
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await db.insert(CacheSchema.tableCacheEntries, {
+      'cache_key': cacheKey,
+      'payload': jsonPayload,
+      'updated_at': now,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   /// Baca payload JSON dari cache lokal.
@@ -247,4 +251,3 @@ class LocalDatabase {
     await database;
   }
 }
-

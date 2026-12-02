@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../models/group_schedule.dart';
+
+typedef _DayTimeRange = ({TimeOfDay start, TimeOfDay end});
+
 class ScheduleFormResult {
   const ScheduleFormResult({
     required this.title,
-    required this.dayOfWeek,
-    required this.startTime,
-    required this.endTime,
+    required this.dayTimes,
+    required this.isRecurring,
     required this.startsOn,
     this.description,
     this.location,
@@ -16,20 +19,28 @@ class ScheduleFormResult {
   final String title;
   final String? description;
   final String? location;
-  final int dayOfWeek;
-  final String startTime;
-  final String endTime;
+  final List<ScheduleDayTime> dayTimes;
+  final bool isRecurring;
   final DateTime startsOn;
   final DateTime? endsOn;
+
+  List<int> get daysOfWeek => dayTimes.map((day) => day.dayOfWeek).toList();
+  String get startTime => dayTimes.first.startTime;
+  String get endTime => dayTimes.first.endTime;
 }
 
 class ScheduleFormDialog extends StatefulWidget {
-  const ScheduleFormDialog({super.key});
+  const ScheduleFormDialog({super.key, this.initialSchedule});
 
-  static Future<ScheduleFormResult?> show(BuildContext context) {
+  final GroupSchedule? initialSchedule;
+
+  static Future<ScheduleFormResult?> show(
+    BuildContext context, {
+    GroupSchedule? initialSchedule,
+  }) {
     return showDialog<ScheduleFormResult>(
       context: context,
-      builder: (_) => const ScheduleFormDialog(),
+      builder: (_) => ScheduleFormDialog(initialSchedule: initialSchedule),
     );
   }
 
@@ -49,14 +60,13 @@ class _ScheduleFormDialogState extends State<ScheduleFormDialog> {
   ];
 
   final _formKey = GlobalKey<FormState>();
-  final _titleController = TextEditingController();
-  final _descriptionController = TextEditingController();
-  final _locationController = TextEditingController();
-
-  int _dayOfWeek = 1;
-  TimeOfDay _startTime = const TimeOfDay(hour: 9, minute: 0);
-  TimeOfDay _endTime = const TimeOfDay(hour: 10, minute: 0);
-  DateTime _startsOn = DateUtils.dateOnly(DateTime.now());
+  late final TextEditingController _titleController;
+  late final TextEditingController _descriptionController;
+  late final TextEditingController _locationController;
+  final Set<int> _selectedDays = {};
+  final Map<int, _DayTimeRange> _dayTimes = {};
+  bool _isRecurring = true;
+  late DateTime _startsOn;
   DateTime? _endsOn;
   bool _hasEndDate = false;
 
@@ -68,17 +78,125 @@ class _ScheduleFormDialogState extends State<ScheduleFormDialog> {
     super.dispose();
   }
 
+  @override
+  void initState() {
+    super.initState();
+    final schedule = widget.initialSchedule;
+    _titleController = TextEditingController(text: schedule?.title ?? '');
+    _descriptionController = TextEditingController(
+      text: schedule?.description ?? '',
+    );
+    _locationController = TextEditingController(text: schedule?.location ?? '');
+    _isRecurring = schedule?.isRecurring ?? true;
+    _startsOn = schedule?.startsOn ?? DateUtils.dateOnly(DateTime.now());
+    _endsOn = schedule?.endsOn;
+    _hasEndDate = schedule?.endsOn != null;
+
+    final defaultStart = _parseTime(schedule?.startTime ?? '09:00');
+    final defaultEnd = _parseTime(schedule?.endTime ?? '10:00');
+    for (final day in _weekdays) {
+      _dayTimes[day.value] = (start: defaultStart, end: defaultEnd);
+    }
+    for (final dayTime in schedule?.dayTimes ?? const <ScheduleDayTime>[]) {
+      _dayTimes[dayTime.dayOfWeek] = (
+        start: _parseTime(dayTime.startTime),
+        end: _parseTime(dayTime.endTime),
+      );
+    }
+
+    _selectedDays.addAll(
+      schedule == null
+          ? [1]
+          : schedule.isRecurring
+          ? schedule.effectiveDaysOfWeek
+          : [_startsOn.weekday % 7],
+    );
+  }
+
   String _formatDate(DateTime date) =>
       DateFormat('d MMMM yyyy', 'id_ID').format(date);
+
+  TimeOfDay _parseTime(String value) {
+    final parts = value.split(':');
+    return TimeOfDay(hour: int.parse(parts[0]), minute: int.parse(parts[1]));
+  }
 
   String _formatTime(TimeOfDay time) =>
       '${time.hour.toString().padLeft(2, '0')}:'
       '${time.minute.toString().padLeft(2, '0')}';
 
-  Future<void> _selectTime({required bool isStart}) async {
+  String _weekdayLabel(int dayOfWeek) =>
+      _weekdays.firstWhere((day) => day.value == dayOfWeek).label;
+
+  String get _selectedDaysSummary => _weekdays
+      .where((day) => _selectedDays.contains(day.value))
+      .map((day) => day.label)
+      .join(', ');
+
+  String get _dayTimesSummary => _weekdays
+      .where((day) => _selectedDays.contains(day.value))
+      .map((day) {
+        final range = _dayTimes[day.value]!;
+        return '${day.label} ${_formatTime(range.start)}–${_formatTime(range.end)}';
+      })
+      .join(' • ');
+
+  Future<void> _selectDays() async {
+    final selectedDays = Set<int>.of(_selectedDays);
+    final result = await showDialog<Set<int>>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Pilih Hari'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final day in _weekdays)
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    title: Text(day.label),
+                    value: selectedDays.contains(day.value),
+                    onChanged: (selected) {
+                      setDialogState(() {
+                        if (selected == true) {
+                          selectedDays.add(day.value);
+                        } else {
+                          selectedDays.remove(day.value);
+                        }
+                      });
+                    },
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(selectedDays),
+              child: const Text('Simpan'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (result == null || !mounted) return;
+    setState(() {
+      _selectedDays
+        ..clear()
+        ..addAll(result);
+    });
+  }
+
+  Future<void> _selectTime(int dayOfWeek, {required bool isStart}) async {
+    final range = _dayTimes[dayOfWeek]!;
     final selected = await showTimePicker(
       context: context,
-      initialTime: isStart ? _startTime : _endTime,
+      initialTime: isStart ? range.start : range.end,
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
         child: child!,
@@ -86,11 +204,9 @@ class _ScheduleFormDialogState extends State<ScheduleFormDialog> {
     );
     if (selected == null || !mounted) return;
     setState(() {
-      if (isStart) {
-        _startTime = selected;
-      } else {
-        _endTime = selected;
-      }
+      _dayTimes[dayOfWeek] = isStart
+          ? (start: selected, end: range.end)
+          : (start: range.start, end: selected);
     });
   }
 
@@ -118,36 +234,64 @@ class _ScheduleFormDialogState extends State<ScheduleFormDialog> {
 
   void _submit() {
     if (!_formKey.currentState!.validate()) return;
-
-    final startMinutes = _startTime.hour * 60 + _startTime.minute;
-    final endMinutes = _endTime.hour * 60 + _endTime.minute;
-    if (endMinutes <= startMinutes) {
+    if (_isRecurring && _selectedDays.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Jam selesai harus setelah jam mulai.')),
+        const SnackBar(content: Text('Pilih setidaknya satu hari.')),
       );
       return;
     }
 
     final description = _descriptionController.text.trim();
     final location = _locationController.text.trim();
+    final selectedDays = _isRecurring
+        ? _weekdays
+              .where((day) => _selectedDays.contains(day.value))
+              .map((day) => day.value)
+              .toList()
+        : [_startsOn.weekday % 7];
+    for (final day in selectedDays) {
+      final range = _dayTimes[day]!;
+      final startMinutes = range.start.hour * 60 + range.start.minute;
+      final endMinutes = range.end.hour * 60 + range.end.minute;
+      if (endMinutes <= startMinutes) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Jam selesai pada ${_weekdayLabel(day)} harus setelah jam mulai.',
+            ),
+          ),
+        );
+        return;
+      }
+    }
+
     Navigator.of(context).pop(
       ScheduleFormResult(
         title: _titleController.text.trim(),
         description: description.isEmpty ? null : description,
         location: location.isEmpty ? null : location,
-        dayOfWeek: _dayOfWeek,
-        startTime: _formatTime(_startTime),
-        endTime: _formatTime(_endTime),
+        dayTimes: selectedDays.map((day) {
+          final range = _dayTimes[day]!;
+          return ScheduleDayTime(
+            dayOfWeek: day,
+            startTime: _formatTime(range.start),
+            endTime: _formatTime(range.end),
+          );
+        }).toList(),
+        isRecurring: _isRecurring,
         startsOn: _startsOn,
-        endsOn: _hasEndDate ? _endsOn : null,
+        endsOn: _isRecurring && _hasEndDate ? _endsOn : null,
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final initialSchedule = widget.initialSchedule;
     return AlertDialog(
-      title: const Text('Tambah Jadwal Grup'),
+      title: Text(
+        initialSchedule == null ? 'Tambah Jadwal Grup' : 'Ubah Jadwal Grup',
+      ),
       content: SingleChildScrollView(
         child: Form(
           key: _formKey,
@@ -167,70 +311,82 @@ class _ScheduleFormDialogState extends State<ScheduleFormDialog> {
                     : null,
               ),
               const SizedBox(height: 12),
-              DropdownButtonFormField<int>(
-                initialValue: _dayOfWeek,
-                decoration: const InputDecoration(
-                  labelText: 'Hari',
-                  border: OutlineInputBorder(),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Ulangi setiap minggu'),
+                subtitle: Text(
+                  _isRecurring
+                      ? 'Pilih satu atau beberapa hari.'
+                      : 'Jadwal hanya berlaku satu kali.',
                 ),
-                items: [
-                  for (final day in _weekdays)
-                    DropdownMenuItem(value: day.value, child: Text(day.label)),
-                ],
+                value: _isRecurring,
                 onChanged: (value) {
-                  if (value != null) setState(() => _dayOfWeek = value);
+                  setState(() {
+                    _isRecurring = value;
+                    if (value && _selectedDays.isEmpty) {
+                      _selectedDays.add(_startsOn.weekday % 7);
+                    }
+                  });
                 },
               ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => _selectTime(isStart: true),
-                      icon: const Icon(Icons.schedule),
-                      label: Text(_formatTime(_startTime)),
-                    ),
+              if (_isRecurring) ...[
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Hari'),
+                  subtitle: Text(
+                    _selectedDays.isEmpty
+                        ? 'Pilih hari jadwal'
+                        : _selectedDaysSummary,
                   ),
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 8),
-                    child: Text('-'),
+                  trailing: const Icon(Icons.edit_outlined),
+                  onTap: _selectDays,
+                ),
+                ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  title: const Text('Waktu per hari'),
+                  subtitle: Text(
+                    _dayTimesSummary.isEmpty
+                        ? 'Pilih hari terlebih dahulu'
+                        : _dayTimesSummary,
                   ),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => _selectTime(isStart: false),
-                      icon: const Icon(Icons.schedule),
-                      label: Text(_formatTime(_endTime)),
-                    ),
-                  ),
-                ],
-              ),
+                  children: [
+                    for (final day in _weekdays)
+                      if (_selectedDays.contains(day.value))
+                        _buildDayTimeRow(day.value, day.label),
+                  ],
+                ),
+              ] else ...[
+                _buildOneTimeControls(),
+              ],
               const SizedBox(height: 8),
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.event_outlined),
-                title: const Text('Mulai berlaku'),
+                title: Text(_isRecurring ? 'Mulai berlaku' : 'Tanggal jadwal'),
                 subtitle: Text(_formatDate(_startsOn)),
                 onTap: () => _selectDate(isStart: true),
               ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Jadwal memiliki tanggal akhir'),
-                value: _hasEndDate,
-                onChanged: (value) {
-                  setState(() {
-                    _hasEndDate = value;
-                    if (value && _endsOn == null) _endsOn = _startsOn;
-                  });
-                },
-              ),
-              if (_hasEndDate)
-                ListTile(
+              if (_isRecurring) ...[
+                SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.event_busy_outlined),
-                  title: const Text('Berakhir pada'),
-                  subtitle: Text(_formatDate(_endsOn ?? _startsOn)),
-                  onTap: () => _selectDate(isStart: false),
+                  title: const Text('Jadwal memiliki tanggal akhir'),
+                  value: _hasEndDate,
+                  onChanged: (value) {
+                    setState(() {
+                      _hasEndDate = value;
+                      if (value && _endsOn == null) _endsOn = _startsOn;
+                    });
+                  },
                 ),
+                if (_hasEndDate)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.event_busy_outlined),
+                    title: const Text('Berakhir pada'),
+                    subtitle: Text(_formatDate(_endsOn ?? _startsOn)),
+                    onTap: () => _selectDate(isStart: false),
+                  ),
+              ],
               const SizedBox(height: 8),
               TextFormField(
                 controller: _locationController,
@@ -251,10 +407,11 @@ class _ScheduleFormDialogState extends State<ScheduleFormDialog> {
                 ),
               ),
               const SizedBox(height: 8),
-              Text(
-                'Jadwal ini berulang setiap minggu pada hari yang dipilih.',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
+              if (_isRecurring)
+                Text(
+                  'Jadwal ini berulang setiap minggu pada hari yang dipilih.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
             ],
           ),
         ),
@@ -264,7 +421,60 @@ class _ScheduleFormDialogState extends State<ScheduleFormDialog> {
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Batal'),
         ),
-        FilledButton(onPressed: _submit, child: const Text('Tambah')),
+        FilledButton(
+          onPressed: _submit,
+          child: Text(initialSchedule == null ? 'Tambah' : 'Simpan'),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildDayTimeRow(int dayOfWeek, String label) {
+    final range = _dayTimes[dayOfWeek]!;
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      dense: true,
+      title: Text(label),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextButton(
+            onPressed: () => _selectTime(dayOfWeek, isStart: true),
+            child: Text(_formatTime(range.start)),
+          ),
+          const Text('–'),
+          TextButton(
+            onPressed: () => _selectTime(dayOfWeek, isStart: false),
+            child: Text(_formatTime(range.end)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildOneTimeControls() {
+    final dayOfWeek = _startsOn.weekday % 7;
+    final range = _dayTimes[dayOfWeek]!;
+    return Row(
+      children: [
+        Expanded(
+          child: OutlinedButton.icon(
+            onPressed: () => _selectTime(dayOfWeek, isStart: true),
+            icon: const Icon(Icons.schedule),
+            label: Text(_formatTime(range.start)),
+          ),
+        ),
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 8),
+          child: Text('-'),
+        ),
+        Expanded(
+          child: OutlinedButton.icon(
+            onPressed: () => _selectTime(dayOfWeek, isStart: false),
+            icon: const Icon(Icons.schedule),
+            label: Text(_formatTime(range.end)),
+          ),
+        ),
       ],
     );
   }

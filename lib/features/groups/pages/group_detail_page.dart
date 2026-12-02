@@ -14,10 +14,7 @@ import '../widgets/group_form_dialog.dart';
 
 // Halaman grup kecil: struktur sama seperti folder, tapi scope khusus 1 grup
 class GroupDetailPage extends StatefulWidget {
-  const GroupDetailPage({
-    super.key,
-    required this.group,
-  });
+  const GroupDetailPage({super.key, required this.group});
 
   final StudyGroup group;
 
@@ -59,8 +56,9 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
     });
 
     try {
-      final cachedCal =
-          await GroupService.instance.getCachedGroupCalendar(_group);
+      final cachedCal = await GroupService.instance.getCachedGroupCalendar(
+        _group,
+      );
       if (mounted && cachedCal.schedules.isNotEmpty) {
         setState(() => _calendarData = cachedCal);
       }
@@ -166,9 +164,8 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
         title: result.title,
         description: result.description,
         location: result.location,
-        dayOfWeek: result.dayOfWeek,
-        startTime: result.startTime,
-        endTime: result.endTime,
+        dayTimes: result.dayTimes,
+        isRecurring: result.isRecurring,
         startsOn: result.startsOn,
         endsOn: result.endsOn,
       );
@@ -185,6 +182,90 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
       if (!mounted) return;
       setState(() => _isSubmitting = false);
       _showSnack('Gagal menambahkan jadwal: $e');
+    }
+  }
+
+  Future<void> _editSchedule(String scheduleId) async {
+    final schedule = _calendarData.schedules
+        .where((item) => item.id == scheduleId)
+        .firstOrNull;
+    if (schedule == null) return;
+
+    final result = await ScheduleFormDialog.show(
+      context,
+      initialSchedule: schedule,
+    );
+    if (result == null || !mounted) return;
+
+    setState(() => _isSubmitting = true);
+    try {
+      final updated = await GroupService.instance.updateGroupSchedule(
+        group: _group,
+        schedule: schedule,
+        title: result.title,
+        description: result.description,
+        location: result.location,
+        dayTimes: result.dayTimes,
+        isRecurring: result.isRecurring,
+        startsOn: result.startsOn,
+        endsOn: result.endsOn,
+      );
+      if (!mounted) return;
+      setState(() {
+        _calendarData = GroupCalendarData(
+          schedules: [
+            for (final item in _calendarData.schedules)
+              if (item.id == scheduleId) updated else item,
+          ],
+          changes: _calendarData.changes,
+        );
+        _isSubmitting = false;
+      });
+      _showSnack('Jadwal berhasil diperbarui.');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      _showSnack('Gagal memperbarui jadwal: $e');
+    }
+  }
+
+  Future<void> _deleteSchedule(String scheduleId) async {
+    final schedule = _calendarData.schedules
+        .where((item) => item.id == scheduleId)
+        .firstOrNull;
+    if (schedule == null) return;
+
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'Hapus Jadwal',
+      message: 'Hapus jadwal "${schedule.title}" dari kalender grup?',
+      confirmLabel: 'Hapus',
+    );
+    if (!confirmed || !mounted) return;
+
+    setState(() => _isSubmitting = true);
+    try {
+      await GroupService.instance.deleteGroupSchedule(
+        groupId: _group.id,
+        scheduleId: scheduleId,
+      );
+      if (!mounted) return;
+      setState(() {
+        _calendarData = GroupCalendarData(
+          schedules: _calendarData.schedules
+              .where((item) => item.id != scheduleId)
+              .toList(),
+          changes: _calendarData.changes
+              .where((change) => change.scheduleId != scheduleId)
+              .toList(),
+        );
+        _isSubmitting = false;
+      });
+      _showSnack('Jadwal berhasil dihapus.');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      _showSnack('Gagal menghapus jadwal: $e');
     }
   }
 
@@ -312,9 +393,9 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
   }
 
   void _showSnack(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   Widget _buildBody() {
@@ -329,6 +410,8 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
           showGroupFilter: false,
           showGroupBadge: false,
           onRefresh: _loadAll,
+          onEditSchedule: _editSchedule,
+          onDeleteSchedule: _deleteSchedule,
           emptyStateText: 'Belum ada jadwal di grup ini.',
         );
       case 1:
