@@ -8,6 +8,7 @@ import '../models/calendar_event.dart';
 import '../models/group_schedule.dart';
 import '../models/schedule_change.dart';
 import '../services/folder_calendar_service.dart';
+import '../utils/calendar_accent_colors.dart';
 import '../utils/schedule_resolver.dart';
 
 // Widget kalender reusable: bisa dipakai di Folder (gabungan grup) maupun di Grup (1 grup)
@@ -162,6 +163,32 @@ class _ScheduleCalendarViewState extends State<ScheduleCalendarView> {
                 shape: BoxShape.circle,
               ),
             ),
+            calendarBuilders: CalendarBuilders<CalendarEvent>(
+              markerBuilder: (context, day, events) {
+                if (events.isEmpty) return null;
+                return Positioned(
+                  bottom: 1,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (final event in events.take(3))
+                        Container(
+                          key: ValueKey('calendar-marker-${event.scheduleId}'),
+                          width: 6,
+                          height: 6,
+                          margin: const EdgeInsets.symmetric(horizontal: 1),
+                          decoration: BoxDecoration(
+                            color: CalendarAccentColors.forSchedule(
+                              event.scheduleId,
+                            ),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                    ],
+                  ),
+                );
+              },
+            ),
           ),
           const Divider(height: 1),
           if (widget.statusMessage != null)
@@ -193,6 +220,12 @@ class _ScheduleCalendarViewState extends State<ScheduleCalendarView> {
                   for (final group in widget.groups) ...[
                     const SizedBox(width: 8),
                     FilterChip(
+                      avatar: CircleAvatar(
+                        radius: 5,
+                        backgroundColor: CalendarAccentColors.forGroup(
+                          group.id,
+                        ),
+                      ),
                       label: Text(group.name),
                       selected: _selectedGroupId == group.id,
                       onSelected: (_) {
@@ -267,6 +300,16 @@ class _CalendarEventCard extends StatelessWidget {
           children: [
             Row(
               children: [
+                Container(
+                  key: ValueKey('schedule-accent-${event.scheduleId}'),
+                  width: 4,
+                  height: 22,
+                  decoration: BoxDecoration(
+                    color: CalendarAccentColors.forSchedule(event.scheduleId),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     event.title,
@@ -281,18 +324,21 @@ class _CalendarEventCard extends StatelessWidget {
                 if (showGroupBadge && event.groupName.isNotEmpty) ...[
                   const SizedBox(width: 8),
                   Container(
+                    key: ValueKey('group-badge-${event.groupId}'),
                     padding: const EdgeInsets.symmetric(
                       horizontal: 8,
                       vertical: 3,
                     ),
                     decoration: BoxDecoration(
-                      color: theme.colorScheme.primaryContainer,
+                      color: CalendarAccentColors.forGroup(
+                        event.groupId,
+                      ).withAlpha(24),
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
                       event.groupName,
                       style: theme.textTheme.labelSmall?.copyWith(
-                        color: theme.colorScheme.onPrimaryContainer,
+                        color: CalendarAccentColors.forGroup(event.groupId),
                         fontWeight: FontWeight.w600,
                       ),
                     ),

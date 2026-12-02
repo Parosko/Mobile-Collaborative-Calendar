@@ -119,6 +119,26 @@ CREATE TABLE public.tasks (
   CONSTRAINT tasks_group_id_fkey FOREIGN KEY (group_id) REFERENCES public.groups(id),
   CONSTRAINT tasks_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id)
 );
+CREATE TABLE public.group_activity_logs (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  group_id uuid NOT NULL,
+  actor_id uuid,
+  actor_name text NOT NULL,
+  entity_type text NOT NULL,
+  entity_id uuid NOT NULL,
+  action text NOT NULL,
+  item_title text NOT NULL,
+  before_data jsonb,
+  after_data jsonb,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT group_activity_logs_pkey PRIMARY KEY (id),
+  CONSTRAINT group_activity_logs_group_id_fkey FOREIGN KEY (group_id) REFERENCES public.groups(id) ON DELETE CASCADE,
+  CONSTRAINT group_activity_logs_actor_id_fkey FOREIGN KEY (actor_id) REFERENCES auth.users(id) ON DELETE SET NULL,
+  CONSTRAINT group_activity_logs_entity_type_check CHECK (entity_type = ANY (ARRAY['schedule'::text, 'task'::text])),
+  CONSTRAINT group_activity_logs_action_check CHECK (action = ANY (ARRAY['INSERT'::text, 'UPDATE'::text, 'DELETE'::text]))
+);
+CREATE INDEX group_activity_logs_group_created_idx
+  ON public.group_activity_logs (group_id, created_at DESC, id DESC);
 CREATE TABLE public.task_progress (
   id uuid NOT NULL DEFAULT gen_random_uuid(),
   task_id uuid NOT NULL,

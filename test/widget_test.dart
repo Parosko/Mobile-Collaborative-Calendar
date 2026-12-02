@@ -17,8 +17,10 @@ import 'package:project_cc/features/calendar/widgets/schedule_form_dialog.dart';
 import 'package:project_cc/features/folders/models/semester_folder.dart';
 import 'package:project_cc/features/folders/pages/folder_detail_page.dart';
 import 'package:project_cc/features/folders/widgets/folder_name_dialog.dart';
+import 'package:project_cc/features/groups/models/group_activity_log.dart';
 import 'package:project_cc/features/groups/models/study_group.dart';
 import 'package:project_cc/features/groups/pages/group_detail_page.dart';
+import 'package:project_cc/features/groups/widgets/group_activity_tab.dart';
 import 'package:project_cc/features/groups/widgets/group_form_dialog.dart';
 import 'package:project_cc/features/groups/widgets/folder_groups_tab.dart';
 import 'package:project_cc/main.dart';
@@ -124,7 +126,7 @@ void main() {
   );
 
   testWidgets(
-    'GroupDetailPage renders 4 tabs including Anggota and Pengaturan',
+    'GroupDetailPage renders Activity, Anggota, and Pengaturan tabs',
     (WidgetTester tester) async {
       const group = StudyGroup(
         id: 'g-1',
@@ -142,6 +144,13 @@ void main() {
       expect(find.byType(TableCalendar<CalendarEvent>), findsOneWidget);
       expect(find.byType(FloatingActionButton), findsOneWidget);
 
+      await tester.tap(find.text('Aktivitas'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Riwayat aktivitas memerlukan koneksi ke server.'),
+        findsOneWidget,
+      );
+
       await tester.tap(find.text('Anggota'));
       await tester.pumpAndSettle();
       expect(find.text('Belum Ada Anggota'), findsOneWidget);
@@ -153,6 +162,42 @@ void main() {
       expect(find.text('Pengingat & Notifikasi Grup'), findsOneWidget);
     },
   );
+
+  testWidgets('GroupActivityTab shows who changed an item and what changed', (
+    WidgetTester tester,
+  ) async {
+    final activity = GroupActivityLog(
+      id: 'a-1',
+      groupId: 'g-1',
+      actorName: 'Nadia',
+      entityType: 'task',
+      entityId: 't-1',
+      action: 'UPDATE',
+      itemTitle: 'Final',
+      createdAt: DateTime(2026, 12, 2, 15),
+      beforeData: const {'title': 'Draft'},
+      afterData: const {'title': 'Final'},
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: GroupActivityTab(
+            activities: [activity],
+            isLoading: false,
+            hasMore: false,
+            onRefresh: () async {},
+            onLoadMore: () {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Nadia mengubah tugas'), findsOneWidget);
+    await tester.tap(find.text('Nadia mengubah tugas'));
+    await tester.pumpAndSettle();
+    expect(find.text('Nama: Draft → Final'), findsOneWidget);
+  });
 
   testWidgets('Schedule cards expose edit and delete actions when enabled', (
     WidgetTester tester,
@@ -208,6 +253,86 @@ void main() {
     await tester.tap(find.text('Hapus jadwal'));
     await tester.pumpAndSettle();
     expect(deleted, isTrue);
+  });
+
+  testWidgets('Calendar visuals distinguish schedules and their groups', (
+    WidgetTester tester,
+  ) async {
+    final today = DateUtils.dateOnly(DateTime.now());
+    final dayOfWeek = today.weekday % 7;
+    final schedules = [
+      GroupSchedule(
+        id: 'schedule-a',
+        groupId: 'group-a',
+        groupName: 'Grup A',
+        title: 'Kuliah Matematika',
+        dayOfWeek: dayOfWeek,
+        isRecurring: false,
+        startTime: '09:00',
+        endTime: '10:00',
+        startsOn: today,
+      ),
+      GroupSchedule(
+        id: 'schedule-b',
+        groupId: 'group-b',
+        groupName: 'Grup B',
+        title: 'Rapat Proyek',
+        dayOfWeek: dayOfWeek,
+        isRecurring: false,
+        startTime: '11:00',
+        endTime: '12:00',
+        startsOn: today,
+      ),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ScheduleCalendarView(
+            groups: const [],
+            schedules: schedules,
+            changes: const [],
+            showGroupFilter: false,
+            onRefresh: () async {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Kuliah Matematika'), findsOneWidget);
+    expect(find.text('Rapat Proyek'), findsOneWidget);
+    expect(find.text('Grup A'), findsOneWidget);
+    expect(find.text('Grup B'), findsOneWidget);
+
+    final scheduleAAccent = tester.widget<Container>(
+      find.byKey(const ValueKey('schedule-accent-schedule-a')),
+    );
+    final scheduleBAccent = tester.widget<Container>(
+      find.byKey(const ValueKey('schedule-accent-schedule-b')),
+    );
+    final scheduleAColor = (scheduleAAccent.decoration! as BoxDecoration).color;
+    final scheduleBColor = (scheduleBAccent.decoration! as BoxDecoration).color;
+    expect(scheduleAColor, isNot(scheduleBColor));
+
+    final groupABadge = tester.widget<Container>(
+      find.byKey(const ValueKey('group-badge-group-a')),
+    );
+    final groupBBadge = tester.widget<Container>(
+      find.byKey(const ValueKey('group-badge-group-b')),
+    );
+    final groupAColor = (groupABadge.decoration! as BoxDecoration).color;
+    final groupBColor = (groupBBadge.decoration! as BoxDecoration).color;
+    expect(groupAColor, isNot(groupBColor));
+
+    expect(
+      find.byKey(const ValueKey('calendar-marker-schedule-a')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('calendar-marker-schedule-b')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('Group owner can move or delete a group from the folder menu', (

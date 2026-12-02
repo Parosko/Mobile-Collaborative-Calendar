@@ -6,10 +6,13 @@ import '../../../core/widgets/confirm_dialog.dart';
 import '../../../core/widgets/feature_placeholder_view.dart';
 import '../../calendar/widgets/schedule_form_dialog.dart';
 import '../../calendar/widgets/schedule_calendar_view.dart';
+import '../models/group_activity_log.dart';
 import '../models/group_invite.dart';
 import '../models/group_member.dart';
 import '../models/study_group.dart';
+import '../services/group_activity_service.dart';
 import '../services/group_service.dart';
+import '../widgets/group_activity_tab.dart';
 import '../widgets/group_form_dialog.dart';
 
 // Halaman grup kecil: struktur sama seperti folder, tapi scope khusus 1 grup
@@ -32,10 +35,15 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
   );
   List<GroupMember> _members = [];
   List<GroupInvite> _invites = [];
+  List<GroupActivityLog> _activityLogs = [];
 
   bool _isLoading = true;
   bool _isSubmitting = false;
+  bool _isLoadingActivity = false;
+  bool _hasMoreActivity = true;
+  int _activityOffset = 0;
   String? _statusMessage;
+  String? _activityError;
 
   @override
   void initState() {
@@ -99,6 +107,41 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
         _isLoading = false;
         _statusMessage =
             'Belum dapat memuat data terbaru dari server (menampilkan data lokal).';
+      });
+    }
+  }
+
+  Future<void> _loadActivity({bool reset = true}) async {
+    if (_isLoadingActivity) return;
+    if (!SupabaseService.isInitialized) {
+      setState(() {
+        _activityError = 'Riwayat aktivitas memerlukan koneksi ke server.';
+      });
+      return;
+    }
+
+    final offset = reset ? 0 : _activityOffset;
+    setState(() {
+      _isLoadingActivity = true;
+      _activityError = null;
+    });
+    try {
+      final page = await GroupActivityService.instance.fetchGroupActivity(
+        groupId: _group.id,
+        offset: offset,
+      );
+      if (!mounted) return;
+      setState(() {
+        _activityLogs = reset ? page : [..._activityLogs, ...page];
+        _activityOffset = _activityLogs.length;
+        _hasMoreActivity = page.length == GroupActivityService.pageSize;
+        _isLoadingActivity = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _activityError = 'Gagal memuat riwayat aktivitas: $e';
+        _isLoadingActivity = false;
       });
     }
   }
@@ -422,8 +465,17 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
               'Daftar tugas bersama untuk grup ini akan ditambahkan di tahap berikutnya.',
         );
       case 2:
-        return _buildMembersTab();
+        return GroupActivityTab(
+          activities: _activityLogs,
+          isLoading: _isLoadingActivity,
+          hasMore: _hasMoreActivity,
+          errorMessage: _activityError,
+          onRefresh: () => _loadActivity(),
+          onLoadMore: () => _loadActivity(reset: false),
+        );
       case 3:
+        return _buildMembersTab();
+      case 4:
         return _buildSettingsTab();
       default:
         return const SizedBox.shrink();
@@ -658,10 +710,14 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
       appBar: AppBar(
         title: Text(_group.name),
         actions: [
-          if (_currentTabIndex == 0 || _currentTabIndex == 2)
+          if (_currentTabIndex == 0 ||
+              _currentTabIndex == 2 ||
+              _currentTabIndex == 3)
             IconButton(
               tooltip: 'Segarkan',
-              onPressed: _isLoading ? null : _loadAll,
+              onPressed: _currentTabIndex == 2
+                  ? (_isLoadingActivity ? null : _loadActivity)
+                  : (_isLoading ? null : _loadAll),
               icon: const Icon(Icons.refresh),
             ),
         ],
@@ -683,6 +739,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
         selectedIndex: _currentTabIndex,
         onDestinationSelected: (index) {
           setState(() => _currentTabIndex = index);
+          if (index == 2) _loadActivity();
         },
         destinations: const [
           NavigationDestination(
@@ -694,6 +751,11 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
             icon: Icon(Icons.assignment_outlined),
             selectedIcon: Icon(Icons.assignment),
             label: 'Tugas',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.history_outlined),
+            selectedIcon: Icon(Icons.history),
+            label: 'Aktivitas',
           ),
           NavigationDestination(
             icon: Icon(Icons.people_outline),
