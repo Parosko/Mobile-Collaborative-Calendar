@@ -18,6 +18,15 @@ class GroupCalendarData {
   final List<ScheduleChange> changes;
 }
 
+class GroupJoinException implements Exception {
+  const GroupJoinException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 // CRUD grup, anggota, undangan, dan jadwal per grup
 class GroupService {
   GroupService._();
@@ -185,76 +194,54 @@ class GroupService {
     required String folderId,
     required String code,
   }) async {
-    final userId = _requireUserId();
+    if (_client.auth.currentUser == null) {
+      throw const GroupJoinException(
+        'Sesi login tidak ditemukan. Silakan login ulang.',
+      );
+    }
     final normalizedCode = code.trim().toUpperCase();
     if (normalizedCode.isEmpty) {
       throw ArgumentError('Kode undangan tidak boleh kosong.');
     }
 
-    final inviteRow = await _client
-        .from(CacheSchema.tableGroupInvites)
-        .select(
-          'id, group_id, code, created_by, expires_at, max_uses, uses_count, revoked_at',
-        )
-        .eq('code', normalizedCode)
-        .maybeSingle();
-
-    if (inviteRow == null) {
-      throw StateError('Kode undangan tidak ditemukan.');
-    }
-
-    final invite = GroupInvite.fromMap(inviteRow);
-    if (!invite.isActive) {
-      throw StateError('Kode undangan sudah kedaluwarsa atau dicabut.');
-    }
-
-    final existingMember = await _client
-        .from(CacheSchema.tableGroupMembers)
-        .select('id, role')
-        .eq('group_id', invite.groupId)
-        .eq('user_id', userId)
-        .maybeSingle();
-
-    String role = 'member';
-    if (existingMember == null) {
-      final response = await _client.rpc(
-        'join_group_by_invite',
-        params: {'p_group_id': invite.groupId, 'p_code': normalizedCode},
+    late final dynamic response;
+    try {
+      response = await _client.rpc(
+        'join_group_with_invite_code',
+        params: {'p_code': normalizedCode, 'p_folder_id': folderId},
       );
-      final insertedMember = Map<String, dynamic>.from(response as Map);
-      await _upsertCache(CacheSchema.tableGroupMembers, [insertedMember]);
-    } else {
-      role = (existingMember['role'] as String?) ?? 'member';
+    } on PostgrestException catch (error) {
+      if (error.code == 'P0002') {
+        throw const GroupJoinException(
+          'Kode undangan tidak valid, kedaluwarsa, atau sudah digunakan.',
+        );
+      }
+      if (error.code == '42501') {
+        throw const GroupJoinException(
+          'Sesi login atau folder tidak valid. Pastikan folder ini milik akun Anda.',
+        );
+      }
+      rethrow;
     }
 
-    // Tautkan grup ke folder jika belum ada
-    final existingLink = await _client
-        .from(CacheSchema.tableFolderGroups)
-        .select('id')
-        .eq('folder_id', folderId)
-        .eq('group_id', invite.groupId)
-        .maybeSingle();
-
-    if (existingLink == null) {
-      final folderGroupRow = await _client
-          .from(CacheSchema.tableFolderGroups)
-          .insert({'folder_id': folderId, 'group_id': invite.groupId})
-          .select('id, folder_id, group_id, created_at')
-          .single();
-      await _upsertCache(CacheSchema.tableFolderGroups, [folderGroupRow]);
+    if (response is! Map) {
+      throw const FormatException('Respons bergabung ke grup tidak valid.');
     }
 
-    final groupRow = await _client
-        .from(CacheSchema.tableGroups)
-        .select(
-          'id, name, description, created_by, deleted_at, created_at, updated_at',
-        )
-        .eq('id', invite.groupId)
-        .isFilter('deleted_at', null)
-        .single();
+    final result = Map<String, dynamic>.from(response);
+    final groupRow = Map<String, dynamic>.from(result['group'] as Map);
+    final memberRow = Map<String, dynamic>.from(result['member'] as Map);
+    final folderGroupRow = Map<String, dynamic>.from(
+      result['folder_group'] as Map,
+    );
 
+    await _upsertCache(CacheSchema.tableGroupMembers, [memberRow]);
+    await _upsertCache(CacheSchema.tableFolderGroups, [folderGroupRow]);
     await _upsertCache(CacheSchema.tableGroups, [groupRow]);
-    return StudyGroup.fromMap(groupRow, myRole: role);
+    return StudyGroup.fromMap(
+      groupRow,
+      myRole: (memberRow['role'] as String?) ?? 'member',
+    );
   }
 
   Future<void> moveGroupToFolder({
@@ -581,35 +568,17 @@ class GroupService {
 
   Future<List<GroupMember>> fetchGroupMembers(String groupId) async {
     final memberRows = List<Map<String, dynamic>>.from(
-      await _client
-          .from(CacheSchema.tableGroupMembers)
-          .select('id, group_id, user_id, role, joined_at')
-          .eq('group_id', groupId)
-          .order('joined_at', ascending: true),
+      await _client.rpc(
+        'get_group_members_with_profiles',
+        params: {'p_group_id': groupId},
+      ),
     );
 
-    final userIds = memberRows
-        .map((r) => r['user_id'] as String?)
-        .whereType<String>()
-        .toSet()
-        .toList();
-
-    final nameByUserId = <String, String>{};
-    if (userIds.isNotEmpty) {
-      final profileRows = List<Map<String, dynamic>>.from(
-        await _client
-            .from(CacheSchema.tableProfiles)
-            .select('id, display_name')
-            .inFilter('id', userIds),
-      );
-      for (final p in profileRows) {
-        nameByUserId[p['id'] as String] = (p['display_name'] as String?) ?? '';
-      }
-    }
-
     final members = memberRows.map((row) {
-      final uid = row['user_id'] as String;
-      return GroupMember.fromMap(row, displayName: nameByUserId[uid] ?? '');
+      return GroupMember.fromMap(
+        row,
+        displayName: (row['display_name'] as String?) ?? '',
+      );
     }).toList();
 
     // Urutkan owner di paling atas
