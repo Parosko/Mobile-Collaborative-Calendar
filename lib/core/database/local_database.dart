@@ -66,6 +66,16 @@ class LocalDatabase {
             "ADD COLUMN day_times TEXT NOT NULL DEFAULT '[]'",
           );
         }
+        if (oldVersion >= 2 && oldVersion < 5) {
+          await db.execute(
+            'ALTER TABLE ${CacheSchema.tableSchedules} '
+            'ADD COLUMN is_private INTEGER NOT NULL DEFAULT 0',
+          );
+          await db.execute(
+            'ALTER TABLE ${CacheSchema.tableTasks} '
+            'ADD COLUMN is_private INTEGER NOT NULL DEFAULT 0',
+          );
+        }
       },
     );
   }

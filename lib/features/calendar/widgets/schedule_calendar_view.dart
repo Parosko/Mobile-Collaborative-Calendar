@@ -321,6 +321,15 @@ class _CalendarEventCard extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (event.isPrivate)
+                  Tooltip(
+                    message: 'Jadwal pribadi',
+                    child: Icon(
+                      Icons.lock_outline,
+                      size: 18,
+                      color: theme.colorScheme.secondary,
+                    ),
+                  ),
                 if (showGroupBadge && event.groupName.isNotEmpty) ...[
                   const SizedBox(width: 8),
                   Container(

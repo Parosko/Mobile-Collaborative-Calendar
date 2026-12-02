@@ -23,11 +23,13 @@ class GroupSchedule {
     required this.endTime,
     required this.startsOn,
     this.groupName = '',
+    this.createdBy = '',
     this.description,
     this.location,
     this.endsOn,
     List<int>? daysOfWeek,
     this.isRecurring = true,
+    this.isPrivate = false,
     this.dayTimes = const [],
     this.version = 1,
   }) : daysOfWeek = daysOfWeek ?? const [];
@@ -35,6 +37,7 @@ class GroupSchedule {
   final String id;
   final String groupId;
   final String groupName;
+  final String createdBy;
   final String title;
   final String? description;
   final String? location;
@@ -42,6 +45,7 @@ class GroupSchedule {
   final int dayOfWeek;
   final List<int> daysOfWeek;
   final bool isRecurring;
+  final bool isPrivate;
   final List<ScheduleDayTime> dayTimes;
   final String startTime;
   final String endTime;
@@ -72,12 +76,14 @@ class GroupSchedule {
       id: map['id'] as String,
       groupId: map['group_id'] as String,
       groupName: groupName,
+      createdBy: (map['created_by'] as String?) ?? '',
       title: (map['title'] as String?) ?? '',
       description: map['description'] as String?,
       location: map['location'] as String?,
       dayOfWeek: dayOfWeek,
       daysOfWeek: _parseDaysOfWeek(map['days_of_week'], dayOfWeek),
       isRecurring: _parseIsRecurring(map['is_recurring']),
+      isPrivate: _parseIsPrivate(map['is_private']),
       dayTimes: _parseDayTimes(map['day_times']),
       startTime: _normalizeTime((map['start_time'] as String?) ?? '00:00'),
       endTime: _normalizeTime((map['end_time'] as String?) ?? '00:00'),
@@ -134,6 +140,19 @@ class GroupSchedule {
       if (raw == '0') return false;
     }
     throw FormatException('Nilai is_recurring tidak valid: $raw');
+  }
+
+  static bool _parseIsPrivate(Object? raw) {
+    if (raw == null) return false;
+    if (raw is bool) return raw;
+    if (raw is num) return raw != 0;
+    if (raw is String) {
+      final parsed = bool.tryParse(raw);
+      if (parsed != null) return parsed;
+      if (raw == '1') return true;
+      if (raw == '0') return false;
+    }
+    throw FormatException('Nilai is_private tidak valid: $raw');
   }
 
   static String _normalizeTime(String raw) {

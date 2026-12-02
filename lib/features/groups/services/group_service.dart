@@ -35,7 +35,8 @@ class GroupService {
   static const _scheduleColumns =
       'id, group_id, title, description, location, day_of_week, '
       'days_of_week, day_times, is_recurring, start_time, end_time, '
-      'starts_on, ends_on, created_by, created_at, updated_at, version';
+      'starts_on, ends_on, is_private, created_by, created_at, updated_at, '
+      'version';
 
   SupabaseClient get _client => SupabaseService.client;
 
@@ -353,6 +354,7 @@ class GroupService {
     required List<ScheduleDayTime> dayTimes,
     required bool isRecurring,
     required DateTime startsOn,
+    bool isPrivate = false,
     String? description,
     String? location,
     DateTime? endsOn,
@@ -367,6 +369,7 @@ class GroupService {
             dayTimes: dayTimes,
             isRecurring: isRecurring,
             startsOn: startsOn,
+            isPrivate: isPrivate,
             description: description,
             location: location,
             endsOn: endsOn,
@@ -387,6 +390,7 @@ class GroupService {
     required List<ScheduleDayTime> dayTimes,
     required bool isRecurring,
     required DateTime startsOn,
+    bool isPrivate = false,
     String? description,
     String? location,
     DateTime? endsOn,
@@ -399,6 +403,7 @@ class GroupService {
             dayTimes: dayTimes,
             isRecurring: isRecurring,
             startsOn: startsOn,
+            isPrivate: isPrivate,
             description: description,
             location: location,
             endsOn: endsOn,
@@ -452,6 +457,7 @@ class GroupService {
     required List<ScheduleDayTime> dayTimes,
     required bool isRecurring,
     required DateTime startsOn,
+    required bool isPrivate,
     required String? description,
     required String? location,
     required DateTime? endsOn,
@@ -533,6 +539,7 @@ class GroupService {
           },
       ],
       'is_recurring': isRecurring,
+      'is_private': isPrivate,
       'start_time': firstDayTime.startTime,
       'end_time': firstDayTime.endTime,
       'starts_on': _formatDateOnly(startDate),

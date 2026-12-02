@@ -16,7 +16,7 @@ class CacheSchema {
   CacheSchema._();
 
   static const String databaseName = 'kalender_akademis_cache.db';
-  static const int databaseVersion = 4;
+  static const int databaseVersion = 5;
 
   // Tabel infrastruktur cache
   static const String tableCacheMeta = 'cache_meta';
@@ -130,6 +130,7 @@ class CacheSchema {
       end_time TEXT NOT NULL,
       starts_on TEXT NOT NULL,
       ends_on TEXT,
+      is_private INTEGER NOT NULL DEFAULT 0,
       created_by TEXT NOT NULL,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
@@ -161,6 +162,7 @@ class CacheSchema {
       description TEXT,
       assigned_at TEXT NOT NULL,
       deadline TEXT,
+      is_private INTEGER NOT NULL DEFAULT 0,
       created_by TEXT NOT NULL,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,

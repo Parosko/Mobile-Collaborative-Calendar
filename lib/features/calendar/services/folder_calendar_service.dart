@@ -199,7 +199,7 @@ class FolderCalendarService {
           .select(
             'id, group_id, title, description, location, day_of_week, '
             'days_of_week, day_times, is_recurring, start_time, end_time, '
-            'starts_on, ends_on, created_by, '
+            'starts_on, ends_on, is_private, created_by, '
             'created_at, updated_at, version',
           )
           .inFilter('group_id', activeGroupIds),

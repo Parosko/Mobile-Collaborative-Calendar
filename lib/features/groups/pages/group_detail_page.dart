@@ -209,6 +209,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
         location: result.location,
         dayTimes: result.dayTimes,
         isRecurring: result.isRecurring,
+        isPrivate: result.isPrivate,
         startsOn: result.startsOn,
         endsOn: result.endsOn,
       );
@@ -237,6 +238,11 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
     final result = await ScheduleFormDialog.show(
       context,
       initialSchedule: schedule,
+      canChangePrivacy:
+          schedule.createdBy ==
+          (SupabaseService.isInitialized
+              ? SupabaseService.client.auth.currentUser?.id
+              : null),
     );
     if (result == null || !mounted) return;
 
@@ -250,6 +256,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
         location: result.location,
         dayTimes: result.dayTimes,
         isRecurring: result.isRecurring,
+        isPrivate: result.isPrivate,
         startsOn: result.startsOn,
         endsOn: result.endsOn,
       );

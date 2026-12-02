@@ -14,6 +14,7 @@ class ScheduleFormResult {
     this.description,
     this.location,
     this.endsOn,
+    this.isPrivate = false,
   });
 
   final String title;
@@ -21,6 +22,7 @@ class ScheduleFormResult {
   final String? location;
   final List<ScheduleDayTime> dayTimes;
   final bool isRecurring;
+  final bool isPrivate;
   final DateTime startsOn;
   final DateTime? endsOn;
 
@@ -30,17 +32,26 @@ class ScheduleFormResult {
 }
 
 class ScheduleFormDialog extends StatefulWidget {
-  const ScheduleFormDialog({super.key, this.initialSchedule});
+  const ScheduleFormDialog({
+    super.key,
+    this.initialSchedule,
+    this.canChangePrivacy = true,
+  });
 
   final GroupSchedule? initialSchedule;
+  final bool canChangePrivacy;
 
   static Future<ScheduleFormResult?> show(
     BuildContext context, {
     GroupSchedule? initialSchedule,
+    bool canChangePrivacy = true,
   }) {
     return showDialog<ScheduleFormResult>(
       context: context,
-      builder: (_) => ScheduleFormDialog(initialSchedule: initialSchedule),
+      builder: (_) => ScheduleFormDialog(
+        initialSchedule: initialSchedule,
+        canChangePrivacy: canChangePrivacy,
+      ),
     );
   }
 
@@ -66,6 +77,7 @@ class _ScheduleFormDialogState extends State<ScheduleFormDialog> {
   final Set<int> _selectedDays = {};
   final Map<int, _DayTimeRange> _dayTimes = {};
   bool _isRecurring = true;
+  bool _isPrivate = false;
   late DateTime _startsOn;
   DateTime? _endsOn;
   bool _hasEndDate = false;
@@ -88,6 +100,7 @@ class _ScheduleFormDialogState extends State<ScheduleFormDialog> {
     );
     _locationController = TextEditingController(text: schedule?.location ?? '');
     _isRecurring = schedule?.isRecurring ?? true;
+    _isPrivate = schedule?.isPrivate ?? false;
     _startsOn = schedule?.startsOn ?? DateUtils.dateOnly(DateTime.now());
     _endsOn = schedule?.endsOn;
     _hasEndDate = schedule?.endsOn != null;
@@ -281,6 +294,7 @@ class _ScheduleFormDialogState extends State<ScheduleFormDialog> {
         isRecurring: _isRecurring,
         startsOn: _startsOn,
         endsOn: _isRecurring && _hasEndDate ? _endsOn : null,
+        isPrivate: _isPrivate,
       ),
     );
   }
@@ -387,6 +401,21 @@ class _ScheduleFormDialogState extends State<ScheduleFormDialog> {
                     onTap: () => _selectDate(isStart: false),
                   ),
               ],
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Jadwal pribadi'),
+                subtitle: Text(
+                  widget.canChangePrivacy
+                      ? _isPrivate
+                            ? 'Hanya kamu yang bisa melihat jadwal ini.'
+                            : 'Semua anggota grup bisa melihat jadwal ini.'
+                      : 'Hanya pembuat jadwal yang bisa mengubah penanda ini.',
+                ),
+                value: _isPrivate,
+                onChanged: widget.canChangePrivacy
+                    ? (value) => setState(() => _isPrivate = value)
+                    : null,
+              ),
               const SizedBox(height: 8),
               TextFormField(
                 controller: _locationController,

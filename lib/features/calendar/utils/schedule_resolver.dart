@@ -64,6 +64,7 @@ class ScheduleResolver {
                     endTime: scheduleDayTime.endTime,
                     description: schedule.description,
                     location: schedule.location,
+                    isPrivate: schedule.isPrivate,
                     isCancelled: true,
                     note: change.note,
                   ),
@@ -89,6 +90,7 @@ class ScheduleResolver {
                   endTime: change.newEndTime ?? scheduleDayTime.endTime,
                   description: schedule.description,
                   location: change.newLocation ?? schedule.location,
+                  isPrivate: schedule.isPrivate,
                   isRescheduled: true,
                   note: change.note,
                 ),
@@ -109,6 +111,7 @@ class ScheduleResolver {
                 endTime: scheduleDayTime.endTime,
                 description: schedule.description,
                 location: schedule.location,
+                isPrivate: schedule.isPrivate,
               ),
             );
       }
@@ -139,6 +142,7 @@ class ScheduleResolver {
               endTime: change.newEndTime ?? originalDayTime.endTime,
               description: schedule.description,
               location: change.newLocation ?? schedule.location,
+              isPrivate: schedule.isPrivate,
               isRescheduled: true,
               note: change.note,
             ),

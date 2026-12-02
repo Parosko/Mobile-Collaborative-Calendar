@@ -266,6 +266,7 @@ void main() {
         groupId: 'group-a',
         groupName: 'Grup A',
         title: 'Kuliah Matematika',
+        isPrivate: true,
         dayOfWeek: dayOfWeek,
         isRecurring: false,
         startTime: '09:00',
@@ -333,6 +334,7 @@ void main() {
       find.byKey(const ValueKey('calendar-marker-schedule-b')),
       findsOneWidget,
     );
+    expect(find.byTooltip('Jadwal pribadi'), findsOneWidget);
   });
 
   testWidgets('Group owner can move or delete a group from the folder menu', (
@@ -581,6 +583,57 @@ void main() {
     expect(find.text('15:00'), findsOneWidget);
   });
 
+  testWidgets('ScheduleFormDialog preloads and changes privacy setting', (
+    WidgetTester tester,
+  ) async {
+    final today = DateUtils.dateOnly(DateTime.now());
+    final schedule = GroupSchedule(
+      id: 's-private',
+      groupId: 'g-1',
+      createdBy: 'u-1',
+      title: 'Rencana pribadi',
+      dayOfWeek: today.weekday % 7,
+      isRecurring: false,
+      isPrivate: true,
+      startTime: '09:00',
+      endTime: '10:00',
+      startsOn: today,
+    );
+    ScheduleFormResult? result;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: ElevatedButton(
+                onPressed: () async {
+                  result = await ScheduleFormDialog.show(
+                    context,
+                    initialSchedule: schedule,
+                  );
+                },
+                child: const Text('Ubah Jadwal Pribadi'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Ubah Jadwal Pribadi'));
+    await tester.pumpAndSettle();
+    final privacySwitch = find.widgetWithText(SwitchListTile, 'Jadwal pribadi');
+    expect(tester.widget<SwitchListTile>(privacySwitch).value, isTrue);
+
+    await tester.ensureVisible(privacySwitch);
+    await tester.tap(privacySwitch);
+    await tester.ensureVisible(find.text('Simpan'));
+    await tester.tap(find.text('Simpan'));
+    await tester.pumpAndSettle();
+    expect(result?.isPrivate, isFalse);
+  });
+
   test('GroupSchedule parses recurrence fields from the local cache', () {
     final schedule = GroupSchedule.fromMap({
       'id': 's-1',
@@ -591,6 +644,8 @@ void main() {
       'day_times':
           '[{"day_of_week":1,"start_time":"09:00:00","end_time":"10:00:00"}]',
       'is_recurring': 0,
+      'is_private': 1,
+      'created_by': 'u-1',
       'start_time': '09:00:00',
       'end_time': '10:00:00',
       'starts_on': '2026-12-07',
@@ -598,6 +653,8 @@ void main() {
 
     expect(schedule.daysOfWeek, [1, 3]);
     expect(schedule.isRecurring, isFalse);
+    expect(schedule.isPrivate, isTrue);
+    expect(schedule.createdBy, 'u-1');
     expect(schedule.dayTimes.single.startTime, '09:00');
     expect(schedule.dayTimes.single.endTime, '10:00');
   });
@@ -613,6 +670,7 @@ void main() {
         location: 'Lab 1',
         dayOfWeek: 1,
         daysOfWeek: [1, 3],
+        isPrivate: true,
         dayTimes: const [
           ScheduleDayTime(dayOfWeek: 1, startTime: '08:00', endTime: '10:00'),
           ScheduleDayTime(dayOfWeek: 3, startTime: '13:00', endTime: '15:00'),
@@ -663,11 +721,13 @@ void main() {
     );
 
     expect(resolved[DateTime(2026, 12, 7)]?.single.isCancelled, isTrue);
+    expect(resolved[DateTime(2026, 12, 7)]?.single.isPrivate, isTrue);
     expect(resolved[DateTime(2026, 12, 14)], isNull);
     expect(resolved[DateTime(2026, 12, 8)]?.single.title, 'Diskusi Kelompok');
     expect(resolved[DateTime(2026, 12, 9)]?.single.title, 'Kuliah Mobile');
     expect(resolved[DateTime(2026, 12, 9)]?.single.startTime, '13:00');
     expect(resolved[DateTime(2026, 12, 15)]?.single.isRescheduled, isTrue);
+    expect(resolved[DateTime(2026, 12, 15)]?.single.isPrivate, isTrue);
     expect(resolved[DateTime(2026, 12, 15)]?.single.startTime, '13:00');
     expect(resolved[DateTime(2026, 12, 15)]?.single.location, 'Ruang 202');
     expect(resolved[DateTime(2026, 12, 21)]?.single.isCancelled, isFalse);

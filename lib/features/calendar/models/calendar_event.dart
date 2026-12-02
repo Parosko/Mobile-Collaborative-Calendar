@@ -10,6 +10,7 @@ class CalendarEvent {
     required this.endTime,
     this.description,
     this.location,
+    this.isPrivate = false,
     this.isCancelled = false,
     this.isRescheduled = false,
     this.note,
@@ -24,6 +25,7 @@ class CalendarEvent {
   final String endTime;
   final String? description;
   final String? location;
+  final bool isPrivate;
   final bool isCancelled;
   final bool isRescheduled;
   final String? note;
