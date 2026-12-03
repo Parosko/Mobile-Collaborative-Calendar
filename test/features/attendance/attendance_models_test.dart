@@ -4,17 +4,7 @@ import 'package:project_cc/features/calendar/models/calendar_event.dart';
 
 void main() {
   group('AttendanceSummary', () {
-    test('counts only completed sessions and applies absence preferences', () {
-      final setting = CourseAttendanceSetting(
-        id: 'setting-1',
-        userId: 'user-1',
-        scheduleId: 'schedule-1',
-        courseName: 'Matematika',
-        maxAbsences: 2,
-        countPermissionAsAbsence: true,
-        countSickAsAbsence: false,
-        attendanceEnabled: true,
-      );
+    test('counts statuses only for completed sessions', () {
       final dates = [
         DateTime(2026, 12, 1),
         DateTime(2026, 12, 2),
@@ -38,7 +28,6 @@ void main() {
           _event(dates[4], isCancelled: true),
         ],
         recordsByDate: records,
-        setting: setting,
         now: DateTime(2026, 12, 5, 12),
       );
 
@@ -48,8 +37,19 @@ void main() {
       expect(summary.absent, 1);
       expect(summary.pending, 1);
       expect(summary.totalRecorded, 4);
-      expect(summary.countedAbsences, 2);
-      expect(summary.remainingAbsences, 0);
+    });
+
+    test('reads tracking settings without attendance limit preferences', () {
+      final setting = CourseAttendanceSetting.fromMap({
+        'id': 'setting-1',
+        'user_id': 'user-1',
+        'schedule_id': 'schedule-1',
+        'course_name': 'Matematika',
+        'attendance_enabled': true,
+      });
+
+      expect(setting.scheduleId, 'schedule-1');
+      expect(setting.attendanceEnabled, isTrue);
     });
 
     test('parses persisted attendance status values', () {

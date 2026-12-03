@@ -15,7 +15,8 @@ extension AttendanceStatusDetails on AttendanceStatus {
   static AttendanceStatus parse(String value) {
     return AttendanceStatus.values.firstWhere(
       (status) => status.databaseValue == value,
-      orElse: () => throw FormatException('Status kehadiran tidak dikenal: $value'),
+      orElse: () =>
+          throw FormatException('Status kehadiran tidak dikenal: $value'),
     );
   }
 }
@@ -26,9 +27,6 @@ class CourseAttendanceSetting {
     required this.userId,
     required this.scheduleId,
     required this.courseName,
-    required this.maxAbsences,
-    required this.countPermissionAsAbsence,
-    required this.countSickAsAbsence,
     required this.attendanceEnabled,
   });
 
@@ -36,9 +34,6 @@ class CourseAttendanceSetting {
   final String userId;
   final String scheduleId;
   final String courseName;
-  final int maxAbsences;
-  final bool countPermissionAsAbsence;
-  final bool countSickAsAbsence;
   final bool attendanceEnabled;
 
   factory CourseAttendanceSetting.fromMap(Map<String, dynamic> map) {
@@ -47,11 +42,6 @@ class CourseAttendanceSetting {
       userId: map['user_id'] as String,
       scheduleId: map['schedule_id'] as String,
       courseName: map['course_name'] as String,
-      maxAbsences: (map['max_absences'] as num).toInt(),
-      countPermissionAsAbsence: _readBool(
-        map['count_permission_as_absence'],
-      ),
-      countSickAsAbsence: _readBool(map['count_sick_as_absence']),
       attendanceEnabled: _readBool(map['attendance_enabled']),
     );
   }
@@ -101,8 +91,6 @@ class AttendanceSummary {
     required this.sick,
     required this.absent,
     required this.pending,
-    required this.countedAbsences,
-    required this.maxAbsences,
   });
 
   final int present;
@@ -110,16 +98,12 @@ class AttendanceSummary {
   final int sick;
   final int absent;
   final int pending;
-  final int countedAbsences;
-  final int maxAbsences;
 
   int get totalRecorded => present + permission + sick + absent;
-  int get remainingAbsences => maxAbsences - countedAbsences;
 
   factory AttendanceSummary.calculate({
     required Iterable<CalendarEvent> occurrences,
     required Map<DateTime, AttendanceRecord> recordsByDate,
-    required CourseAttendanceSetting setting,
     required DateTime now,
   }) {
     var present = 0;
@@ -152,18 +136,12 @@ class AttendanceSummary {
       }
     }
 
-    final countedAbsences =
-        absent +
-        (setting.countPermissionAsAbsence ? permission : 0) +
-        (setting.countSickAsAbsence ? sick : 0);
     return AttendanceSummary(
       present: present,
       permission: permission,
       sick: sick,
       absent: absent,
       pending: pending,
-      countedAbsences: countedAbsences,
-      maxAbsences: setting.maxAbsences,
     );
   }
 

@@ -18,8 +18,7 @@ class AttendanceService {
 
   static final AttendanceService instance = AttendanceService._();
   static const _settingColumns =
-      'id, user_id, schedule_id, course_name, max_absences, '
-      'count_permission_as_absence, count_sick_as_absence, attendance_enabled, '
+      'id, user_id, schedule_id, course_name, attendance_enabled, '
       'created_at, updated_at';
   static const _recordColumns =
       'id, course_setting_id, user_id, class_date, status, note, '
@@ -47,9 +46,8 @@ class AttendanceService {
     );
     final settings = settingRows
         .map(
-          (row) => CourseAttendanceSetting.fromMap(
-            Map<String, dynamic>.from(row),
-          ),
+          (row) =>
+              CourseAttendanceSetting.fromMap(Map<String, dynamic>.from(row)),
         )
         .toList();
     if (settings.isEmpty) {
@@ -57,14 +55,10 @@ class AttendanceService {
     }
 
     final settingIds = settings.map((setting) => setting.id).toList();
-    final settingPlaceholders = List.filled(
-      settingIds.length,
-      '?',
-    ).join(', ');
+    final settingPlaceholders = List.filled(settingIds.length, '?').join(', ');
     final recordRows = await LocalDatabase.instance.queryRows(
       CacheSchema.tableAttendance,
-      where:
-          'user_id = ? AND course_setting_id IN ($settingPlaceholders)',
+      where: 'user_id = ? AND course_setting_id IN ($settingPlaceholders)',
       whereArgs: [userId, ...settingIds],
       orderBy: 'class_date DESC',
     );
@@ -99,9 +93,7 @@ class AttendanceService {
     );
     await _replaceSettingsCache(userId, scheduleIds, settingRows);
 
-    final settings = settingRows
-        .map(CourseAttendanceSetting.fromMap)
-        .toList();
+    final settings = settingRows.map(CourseAttendanceSetting.fromMap).toList();
     if (settings.isEmpty) {
       return const AttendanceData(settings: [], records: []);
     }
@@ -138,39 +130,6 @@ class AttendanceService {
           'schedule_id': schedule.id,
           'course_name': schedule.title,
           'attendance_enabled': enabled,
-          'max_absences': existing?.maxAbsences ?? 3,
-          'count_permission_as_absence':
-              existing?.countPermissionAsAbsence ?? false,
-          'count_sick_as_absence': existing?.countSickAsAbsence ?? false,
-          'updated_at': DateTime.now().toUtc().toIso8601String(),
-        }, onConflict: 'user_id,schedule_id')
-        .select(_settingColumns)
-        .single();
-    await _upsertCache(CacheSchema.tableCourseSettings, [row]);
-    return CourseAttendanceSetting.fromMap(row);
-  }
-
-  Future<CourseAttendanceSetting> updatePreferences({
-    required GroupSchedule schedule,
-    required int maxAbsences,
-    required bool countPermissionAsAbsence,
-    required bool countSickAsAbsence,
-  }) async {
-    if (maxAbsences < 0) {
-      throw ArgumentError.value(maxAbsences, 'maxAbsences');
-    }
-    final userId = _requireUserId();
-    final existing = await _getSetting(schedule.id);
-    final row = await _client
-        .from(CacheSchema.tableCourseSettings)
-        .upsert({
-          'user_id': userId,
-          'schedule_id': schedule.id,
-          'course_name': schedule.title,
-          'attendance_enabled': existing?.attendanceEnabled ?? true,
-          'max_absences': maxAbsences,
-          'count_permission_as_absence': countPermissionAsAbsence,
-          'count_sick_as_absence': countSickAsAbsence,
           'updated_at': DateTime.now().toUtc().toIso8601String(),
         }, onConflict: 'user_id,schedule_id')
         .select(_settingColumns)

@@ -7,6 +7,7 @@ import 'package:table_calendar/table_calendar.dart';
 import 'package:project_cc/core/theme/app_colors.dart';
 import 'package:project_cc/core/theme/app_theme.dart';
 import 'package:project_cc/core/widgets/app_bottom_navigation_bar.dart';
+import 'package:project_cc/features/attendance/pages/attendance_archive_page.dart';
 import 'package:project_cc/features/attendance/widgets/attendance_tab.dart';
 import 'package:project_cc/features/auth/pages/login_page.dart';
 import 'package:project_cc/features/auth/pages/register_page.dart';
@@ -136,7 +137,7 @@ void main() {
         find.textContaining(
           'Pengaturan dan catatan kehadiran hanya tersimpan di akun Anda.',
         ),
-        findsOneWidget,
+        findsNothing,
       );
     },
   );
@@ -187,6 +188,126 @@ void main() {
       );
     },
   );
+
+  testWidgets('Attendance schedules can be filtered by group', (
+    WidgetTester tester,
+  ) async {
+    final today = DateUtils.dateOnly(DateTime.now());
+    final schedules = [
+      GroupSchedule(
+        id: 'schedule-a',
+        groupId: 'group-a',
+        groupName: 'Grup A',
+        title: 'Jadwal A',
+        dayOfWeek: today.weekday % 7,
+        isRecurring: false,
+        startTime: '09:00',
+        endTime: '10:00',
+        startsOn: today,
+      ),
+      GroupSchedule(
+        id: 'schedule-b',
+        groupId: 'group-b',
+        groupName: 'Grup B',
+        title: 'Jadwal B',
+        dayOfWeek: today.weekday % 7,
+        isRecurring: false,
+        startTime: '11:00',
+        endTime: '12:00',
+        startsOn: today,
+      ),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: AttendanceTab(
+            schedules: schedules,
+            changes: const [],
+            isLoading: false,
+            onRefresh: () async {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('attendance-group-filter')),
+      findsOneWidget,
+    );
+    expect(
+      find.text(
+        'Belum ada pencatatan aktif. Buka arsip untuk mengaktifkan jadwal.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Jadwal A'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('attendance-group-filter')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Grup A').last);
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(
+        'Tidak ada pencatatan aktif di grup ini. Jadwal nonaktif ada di arsip.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Arsip (1)'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('attendance-archive-button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Arsip Kehadiran'), findsOneWidget);
+    expect(find.text('Jadwal A'), findsOneWidget);
+    expect(find.text('Jadwal B'), findsNothing);
+  });
+
+  testWidgets('Archived schedule returns to active attendance when enabled', (
+    WidgetTester tester,
+  ) async {
+    final today = DateUtils.dateOnly(DateTime.now());
+    final schedule = GroupSchedule(
+      id: 'schedule-a',
+      groupId: 'group-a',
+      groupName: 'Grup A',
+      title: 'Jadwal A',
+      dayOfWeek: today.weekday % 7,
+      isRecurring: false,
+      startTime: '09:00',
+      endTime: '10:00',
+      startsOn: today,
+    );
+    String? activatedScheduleId;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AttendanceArchivePage(
+          entries: [
+            AttendanceArchiveEntry(
+              schedule: schedule,
+              recordsByDate: const {},
+              recentOccurrences: const [],
+            ),
+          ],
+          groupLabels: const {'group-a': 'Grup A'},
+          onActivate: (schedule) async {
+            activatedScheduleId = schedule.id;
+            return true;
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Aktifkan'));
+    await tester.pumpAndSettle();
+
+    expect(activatedScheduleId, 'schedule-a');
+    expect(find.text('Tidak ada jadwal di arsip.'), findsOneWidget);
+  });
 
   testWidgets('GroupActivityTab shows who changed an item and what changed', (
     WidgetTester tester,

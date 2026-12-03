@@ -8,6 +8,9 @@ import '../../calendar/utils/schedule_resolver.dart';
 import '../models/attendance_models.dart';
 import '../services/attendance_reminder_service.dart';
 import '../services/attendance_service.dart';
+import '../pages/attendance_archive_page.dart';
+
+enum _AttendanceScheduleAction { disable }
 
 class AttendanceTab extends StatefulWidget {
   const AttendanceTab({
@@ -33,6 +36,7 @@ class _AttendanceTabState extends State<AttendanceTab> {
   bool _isLoading = true;
   bool _isSubmitting = false;
   String? _errorMessage;
+  String? _selectedGroupId;
   Map<String, List<CalendarEvent>>? _resolvedOccurrences;
 
   @override
@@ -47,6 +51,12 @@ class _AttendanceTabState extends State<AttendanceTab> {
     if (!identical(oldWidget.schedules, widget.schedules) ||
         !identical(oldWidget.changes, widget.changes)) {
       _resolvedOccurrences = null;
+    }
+    if (_selectedGroupId != null &&
+        !widget.schedules.any(
+          (schedule) => schedule.groupId == _selectedGroupId,
+        )) {
+      _selectedGroupId = null;
     }
   }
 
@@ -122,7 +132,7 @@ class _AttendanceTabState extends State<AttendanceTab> {
     await _loadAttendance();
   }
 
-  Future<void> _toggleTracking(GroupSchedule schedule, bool enabled) async {
+  Future<bool> _toggleTracking(GroupSchedule schedule, bool enabled) async {
     setState(() => _isSubmitting = true);
     var permissionGranted = !enabled;
     Object? permissionError;
@@ -139,7 +149,7 @@ class _AttendanceTabState extends State<AttendanceTab> {
         schedule: schedule,
         enabled: enabled,
       );
-      if (!mounted) return;
+      if (!mounted) return false;
       setState(() {
         _settings[schedule.id] = setting;
         _records.putIfAbsent(setting.id, () => {});
@@ -157,43 +167,52 @@ class _AttendanceTabState extends State<AttendanceTab> {
         warnings.add('Izin notifikasi belum diberikan.');
       }
       if (warnings.isNotEmpty && mounted) {
-        _showMessage('Pencatatan tersimpan. ${warnings.join(' ')}');
+        _showMessage(
+          '${_trackingStatusMessage(enabled)} ${warnings.join(' ')}',
+        );
+      } else if (mounted) {
+        _showMessage(_trackingStatusMessage(enabled));
       }
+      return true;
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted) return false;
       setState(() => _isSubmitting = false);
       _showMessage('Gagal mengubah pengaturan kehadiran: $error');
+      return false;
     }
   }
 
-  Future<void> _editPreferences(
-    GroupSchedule schedule,
-    CourseAttendanceSetting setting,
-  ) async {
-    final preferences = await showDialog<_AttendancePreferences>(
-      context: context,
-      builder: (_) => _AttendancePreferencesDialog(setting: setting),
-    );
-    if (preferences == null || !mounted) return;
+  String _trackingStatusMessage(bool enabled) => enabled
+      ? 'Pencatatan dan pengingat diaktifkan.'
+      : 'Pencatatan dinonaktifkan. Jadwal dipindahkan ke Arsip.';
 
-    setState(() => _isSubmitting = true);
-    try {
-      final updated = await AttendanceService.instance.updatePreferences(
+  Future<void> _openArchive(
+    List<GroupSchedule> schedules,
+    Map<String, String> groupLabels,
+  ) async {
+    final entries = schedules.map((schedule) {
+      final setting = _settings[schedule.id];
+      return AttendanceArchiveEntry(
         schedule: schedule,
-        maxAbsences: preferences.maxAbsences,
-        countPermissionAsAbsence: preferences.countPermissionAsAbsence,
-        countSickAsAbsence: preferences.countSickAsAbsence,
+        summary: setting == null ? null : _summary(schedule),
+        recordsByDate: setting == null
+            ? const {}
+            : _records[setting.id] ?? const {},
+        recentOccurrences: setting == null
+            ? const []
+            : _recentOccurrences(schedule),
       );
-      if (!mounted) return;
-      setState(() {
-        _settings[schedule.id] = updated;
-        _isSubmitting = false;
-      });
-    } catch (error) {
-      if (!mounted) return;
-      setState(() => _isSubmitting = false);
-      _showMessage('Gagal menyimpan batas kehadiran: $error');
-    }
+    }).toList();
+
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => AttendanceArchivePage(
+          entries: entries,
+          groupLabels: groupLabels,
+          onActivate: (schedule) => _toggleTracking(schedule, true),
+        ),
+      ),
+    );
   }
 
   Future<void> _chooseStatus(
@@ -293,16 +312,127 @@ class _AttendanceTabState extends State<AttendanceTab> {
     return _resolvedOccurrences = occurrences;
   }
 
-  AttendanceSummary _summary(
-    GroupSchedule schedule,
-    CourseAttendanceSetting setting,
-  ) {
-    final allRecords = _records[setting.id] ?? const {};
+  AttendanceSummary _summary(GroupSchedule schedule) {
+    final setting = _settings[schedule.id];
+    final allRecords = setting == null
+        ? const <DateTime, AttendanceRecord>{}
+        : _records[setting.id] ?? const {};
     return AttendanceSummary.calculate(
       occurrences: _occurrencesFor(schedule),
       recordsByDate: allRecords,
-      setting: setting,
       now: DateTime.now(),
+    );
+  }
+
+  Map<String, String> _groupLabels(List<GroupSchedule> schedules) {
+    final namesById = <String, String>{};
+    for (final schedule in schedules) {
+      namesById.putIfAbsent(schedule.groupId, () {
+        final name = schedule.groupName.trim();
+        if (name.isNotEmpty) return name;
+        return 'Grup ${_shortGroupId(schedule.groupId)}';
+      });
+    }
+
+    final nameCounts = <String, int>{};
+    for (final name in namesById.values) {
+      nameCounts.update(name, (count) => count + 1, ifAbsent: () => 1);
+    }
+
+    return {
+      for (final entry in namesById.entries)
+        entry.key: nameCounts[entry.value]! > 1
+            ? '${entry.value} · ${_shortGroupId(entry.key)}'
+            : entry.value,
+    };
+  }
+
+  String _shortGroupId(String groupId) {
+    return groupId.length <= 4
+        ? groupId
+        : groupId.substring(groupId.length - 4);
+  }
+
+  Widget _buildGroupFilter(Map<String, String> groupLabels) {
+    final groupIds = groupLabels.keys.toList()
+      ..sort(
+        (left, right) => groupLabels[left]!.compareTo(groupLabels[right]!),
+      );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: DropdownButtonFormField<String?>(
+        key: const ValueKey('attendance-group-filter'),
+        initialValue: _selectedGroupId,
+        isExpanded: true,
+        decoration: const InputDecoration(
+          labelText: 'Filter grup',
+          prefixIcon: Icon(Icons.filter_list),
+          border: OutlineInputBorder(),
+        ),
+        items: [
+          const DropdownMenuItem<String?>(
+            value: null,
+            child: Text('Semua grup'),
+          ),
+          for (final groupId in groupIds)
+            DropdownMenuItem<String?>(
+              value: groupId,
+              child: Text(
+                groupLabels[groupId]!,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+        ],
+        onChanged: _isSubmitting
+            ? null
+            : (groupId) => setState(() => _selectedGroupId = groupId),
+      ),
+    );
+  }
+
+  Widget _buildArchiveLink(
+    List<GroupSchedule> schedules,
+    Map<String, String> groupLabels,
+  ) {
+    return Card(
+      margin: const EdgeInsets.only(top: 8),
+      child: ListTile(
+        key: const ValueKey('attendance-archive-button'),
+        leading: const Icon(Icons.archive_outlined),
+        title: Text('Arsip (${schedules.length})'),
+        subtitle: const Text('Kelola jadwal nonaktif'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: _isSubmitting
+            ? null
+            : () => _openArchive(schedules, groupLabels),
+      ),
+    );
+  }
+
+  Widget _buildGroupSection(
+    BuildContext context,
+    String groupId,
+    String groupName,
+    List<GroupSchedule> schedules,
+    bool initiallyExpanded,
+  ) {
+    final theme = Theme.of(context);
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: ExpansionTile(
+        key: ValueKey<String>('attendance-group-$groupId'),
+        initiallyExpanded: initiallyExpanded,
+        leading: Icon(Icons.groups_outlined, color: theme.colorScheme.primary),
+        title: Text(groupName),
+        subtitle: Text('${schedules.length} jadwal aktif'),
+        children: [
+          for (var index = 0; index < schedules.length; index++) ...[
+            if (index > 0) const Divider(height: 1, indent: 16, endIndent: 16),
+            _buildScheduleCard(context, schedules[index], inGroup: true),
+          ],
+          const SizedBox(height: 8),
+        ],
+      ),
     );
   }
 
@@ -344,29 +474,48 @@ class _AttendanceTabState extends State<AttendanceTab> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final activeSchedules = widget.schedules
+        .where((schedule) => _settings[schedule.id]?.attendanceEnabled ?? false)
+        .toList();
+    final archivedSchedules = widget.schedules
+        .where(
+          (schedule) => !(_settings[schedule.id]?.attendanceEnabled ?? false),
+        )
+        .toList();
+    final groupLabels = _groupLabels(widget.schedules);
+    final selectedGroupId = groupLabels.containsKey(_selectedGroupId)
+        ? _selectedGroupId
+        : null;
+    final visibleArchivedSchedules = selectedGroupId == null
+        ? archivedSchedules
+        : archivedSchedules
+              .where((schedule) => schedule.groupId == selectedGroupId)
+              .toList();
+    final visibleActiveSchedules = <String, List<GroupSchedule>>{};
+    for (final schedule in activeSchedules) {
+      if (selectedGroupId != null && schedule.groupId != selectedGroupId) {
+        continue;
+      }
+      visibleActiveSchedules
+          .putIfAbsent(schedule.groupId, () => [])
+          .add(schedule);
+    }
+    for (final schedules in visibleActiveSchedules.values) {
+      schedules.sort(
+        (left, right) =>
+            left.title.toLowerCase().compareTo(right.title.toLowerCase()),
+      );
+    }
+    final groupIds = visibleActiveSchedules.keys.toList()
+      ..sort(
+        (left, right) => groupLabels[left]!.compareTo(groupLabels[right]!),
+      );
+
     return RefreshIndicator(
       onRefresh: _refresh,
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
         children: [
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(Icons.lock_outline, color: theme.colorScheme.primary),
-                  const SizedBox(width: 12),
-                  const Expanded(
-                    child: Text(
-                      'Pengaturan dan catatan kehadiran hanya tersimpan di akun Anda. '
-                      'Jadwal bersama tidak akan diubah.',
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
           if (widget.isLoading || _isLoading || _isSubmitting)
             const LinearProgressIndicator(),
           if (_errorMessage != null)
@@ -385,108 +534,129 @@ class _AttendanceTabState extends State<AttendanceTab> {
                 textAlign: TextAlign.center,
               ),
             )
-          else
-            for (final schedule in widget.schedules)
-              _buildScheduleCard(context, schedule),
+          else ...[
+            if (groupLabels.length > 1) _buildGroupFilter(groupLabels),
+            if (selectedGroupId != null)
+              if (visibleActiveSchedules[selectedGroupId] == null ||
+                  visibleActiveSchedules[selectedGroupId]!.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 32),
+                  child: Text(
+                    'Tidak ada pencatatan aktif di grup ini. Jadwal nonaktif ada di arsip.',
+                    textAlign: TextAlign.center,
+                  ),
+                )
+              else
+                for (final schedule in visibleActiveSchedules[selectedGroupId]!)
+                  _buildScheduleCard(context, schedule)
+            else if (activeSchedules.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 32),
+                child: Text(
+                  'Belum ada pencatatan aktif. Buka arsip untuk mengaktifkan jadwal.',
+                  textAlign: TextAlign.center,
+                ),
+              )
+            else
+              for (final groupId in groupIds)
+                _buildGroupSection(
+                  context,
+                  groupId,
+                  groupLabels[groupId]!,
+                  visibleActiveSchedules[groupId]!,
+                  groupIds.length == 1,
+                ),
+            if (visibleArchivedSchedules.isNotEmpty)
+              _buildArchiveLink(visibleArchivedSchedules, groupLabels),
+          ],
         ],
       ),
     );
   }
 
-  Widget _buildScheduleCard(BuildContext context, GroupSchedule schedule) {
+  Widget _buildScheduleCard(
+    BuildContext context,
+    GroupSchedule schedule, {
+    bool inGroup = false,
+  }) {
     final theme = Theme.of(context);
     final setting = _settings[schedule.id];
     final enabled = setting?.attendanceEnabled ?? false;
-    final summary = setting == null ? null : _summary(schedule, setting);
+    final summary = setting == null ? null : _summary(schedule);
+    final recentOccurrences = setting == null
+        ? const <CalendarEvent>[]
+        : _recentOccurrences(schedule);
 
-    return Card(
-      margin: const EdgeInsets.only(top: 8),
-      child: Column(
-        children: [
-          SwitchListTile(
-            value: enabled,
-            onChanged: _isSubmitting
-                ? null
-                : (value) => _toggleTracking(schedule, value),
+    final content = Column(
+      children: [
+        ListTile(
+          title: Text(
+            schedule.title,
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+          subtitle: const Text('Pencatatan aktif · pengingat otomatis'),
+          leading: Icon(
+            Icons.fact_check_outlined,
+            color: theme.colorScheme.primary,
+          ),
+          trailing: PopupMenuButton<_AttendanceScheduleAction>(
+            key: ValueKey('attendance-actions-${schedule.id}'),
+            enabled: !_isSubmitting,
+            tooltip: 'Tindakan jadwal',
+            onSelected: (action) {
+              switch (action) {
+                case _AttendanceScheduleAction.disable:
+                  _toggleTracking(schedule, false);
+              }
+            },
+            itemBuilder: (context) => const [
+              PopupMenuItem<_AttendanceScheduleAction>(
+                value: _AttendanceScheduleAction.disable,
+                child: Row(
+                  children: [
+                    Icon(Icons.pause_circle_outline),
+                    SizedBox(width: 12),
+                    Text('Matikan pencatatan'),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (summary != null && setting != null) ...[
+          const Divider(height: 1),
+          ExpansionTile(
+            key: ValueKey<String>('attendance-${schedule.id}'),
             title: Text(
-              schedule.title,
-              style: const TextStyle(fontWeight: FontWeight.w600),
+              '${summary.totalRecorded} tercatat · ${summary.pending} belum dicatat',
+              style: theme.textTheme.bodyMedium,
             ),
             subtitle: Text(
-              schedule.groupName.isEmpty
-                  ? 'Pencatatan kehadiran'
-                  : schedule.groupName,
+              enabled
+                  ? 'Hadir ${summary.present} · Izin ${summary.permission} · '
+                        'Sakit ${summary.sick} · Alpa ${summary.absent}'
+                  : 'Pencatatan nonaktif · riwayat tetap tersimpan',
             ),
-            secondary: Icon(
-              Icons.fact_check_outlined,
-              color: theme.colorScheme.primary,
-            ),
+            children: [
+              if (recentOccurrences.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Text('Belum ada pertemuan yang perlu dicatat.'),
+                )
+              else
+                for (final event in recentOccurrences)
+                  _buildOccurrenceRow(context, setting, event),
+            ],
           ),
-          if (summary != null && setting != null) ...[
-            const Divider(height: 1),
-            ExpansionTile(
-              key: PageStorageKey<String>('attendance-${schedule.id}'),
-              title: Text(
-                '${summary.totalRecorded} tercatat · ${summary.pending} belum dicatat',
-                style: theme.textTheme.bodyMedium,
-              ),
-              subtitle: Text(
-                enabled
-                    ? 'Hadir ${summary.present} · Izin ${summary.permission} · '
-                          'Sakit ${summary.sick} · Alpa ${summary.absent}'
-                    : 'Pencatatan nonaktif · riwayat tetap tersimpan',
-              ),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    tooltip: 'Atur batas absen',
-                    onPressed: _isSubmitting
-                        ? null
-                        : () => _editPreferences(schedule, setting),
-                    icon: const Icon(Icons.tune),
-                  ),
-                  const Icon(Icons.expand_more),
-                ],
-              ),
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                  child: Row(
-                    children: [
-                      Icon(
-                        summary.remainingAbsences < 0
-                            ? Icons.warning_amber_rounded
-                            : Icons.event_available_outlined,
-                        color: summary.remainingAbsences < 0
-                            ? theme.colorScheme.error
-                            : theme.colorScheme.primary,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          summary.remainingAbsences < 0
-                              ? 'Batas absen terlampaui ${summary.remainingAbsences.abs()} kali'
-                              : 'Sisa batas absen ${summary.remainingAbsences} dari ${setting.maxAbsences}',
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (_recentOccurrences(schedule).isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.all(16),
-                    child: Text('Belum ada pertemuan yang perlu dicatat.'),
-                  )
-                else
-                  for (final event in _recentOccurrences(schedule))
-                    _buildOccurrenceRow(context, setting, event),
-              ],
-            ),
-          ],
         ],
-      ),
+      ],
     );
+
+    if (inGroup) {
+      return content;
+    }
+
+    return Card(margin: const EdgeInsets.only(bottom: 8), child: content);
   }
 
   Widget _buildOccurrenceRow(
@@ -532,109 +702,5 @@ class _AttendanceTabState extends State<AttendanceTab> {
       AttendanceStatus.sick => Colors.orange.shade800,
       AttendanceStatus.absent => colors.error,
     };
-  }
-}
-
-class _AttendancePreferences {
-  const _AttendancePreferences({
-    required this.maxAbsences,
-    required this.countPermissionAsAbsence,
-    required this.countSickAsAbsence,
-  });
-
-  final int maxAbsences;
-  final bool countPermissionAsAbsence;
-  final bool countSickAsAbsence;
-}
-
-class _AttendancePreferencesDialog extends StatefulWidget {
-  const _AttendancePreferencesDialog({required this.setting});
-
-  final CourseAttendanceSetting setting;
-
-  @override
-  State<_AttendancePreferencesDialog> createState() =>
-      _AttendancePreferencesDialogState();
-}
-
-class _AttendancePreferencesDialogState
-    extends State<_AttendancePreferencesDialog> {
-  late final TextEditingController _maxAbsencesController;
-  late bool _countPermission;
-  late bool _countSick;
-
-  @override
-  void initState() {
-    super.initState();
-    _maxAbsencesController = TextEditingController(
-      text: '${widget.setting.maxAbsences}',
-    );
-    _countPermission = widget.setting.countPermissionAsAbsence;
-    _countSick = widget.setting.countSickAsAbsence;
-  }
-
-  @override
-  void dispose() {
-    _maxAbsencesController.dispose();
-    super.dispose();
-  }
-
-  void _save() {
-    final value = int.tryParse(_maxAbsencesController.text.trim());
-    if (value == null || value < 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Masukkan batas absen 0 atau lebih.')),
-      );
-      return;
-    }
-    Navigator.of(context).pop(
-      _AttendancePreferences(
-        maxAbsences: value,
-        countPermissionAsAbsence: _countPermission,
-        countSickAsAbsence: _countSick,
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Batas Kehadiran'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: _maxAbsencesController,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                labelText: 'Batas maksimal alpa',
-                suffixText: 'pertemuan',
-              ),
-            ),
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              value: _countPermission,
-              onChanged: (value) =>
-                  setState(() => _countPermission = value ?? false),
-              title: const Text('Izin dihitung sebagai absen'),
-            ),
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              value: _countSick,
-              onChanged: (value) => setState(() => _countSick = value ?? false),
-              title: const Text('Sakit dihitung sebagai absen'),
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Batal'),
-        ),
-        FilledButton(onPressed: _save, child: const Text('Simpan')),
-      ],
-    );
   }
 }
