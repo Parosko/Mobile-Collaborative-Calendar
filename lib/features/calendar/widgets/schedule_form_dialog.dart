@@ -307,6 +307,7 @@ class _ScheduleFormDialogState extends State<ScheduleFormDialog> {
         initialSchedule == null ? 'Tambah Jadwal Grup' : 'Ubah Jadwal Grup',
       ),
       content: SingleChildScrollView(
+        padding: const EdgeInsets.only(top: 8),
         child: Form(
           key: _formKey,
           child: Column(

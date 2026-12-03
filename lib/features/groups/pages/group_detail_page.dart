@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../core/database/supabase_service.dart';
+import '../../../core/widgets/app_bottom_navigation_bar.dart';
 import '../../../core/widgets/confirm_dialog.dart';
 import '../../../core/widgets/feature_placeholder_view.dart';
 import '../../calendar/widgets/schedule_form_dialog.dart';
@@ -913,7 +914,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
           Expanded(child: _buildBody()),
         ],
       ),
-      bottomNavigationBar: NavigationBar(
+      bottomNavigationBar: AppBottomNavigationBar(
         selectedIndex: _currentTabIndex,
         onDestinationSelected: (index) {
           setState(() => _currentTabIndex = index);

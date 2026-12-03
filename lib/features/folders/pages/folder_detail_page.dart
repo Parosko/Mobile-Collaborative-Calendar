@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/database/supabase_service.dart';
+import '../../../core/widgets/app_bottom_navigation_bar.dart';
 import '../../../core/widgets/confirm_dialog.dart';
 import '../../attendance/services/attendance_reminder_service.dart';
 import '../../attendance/widgets/attendance_tab.dart';
@@ -459,7 +460,7 @@ class _FolderDetailPageState extends State<FolderDetailPage> {
               label: const Text('Tambah Tugas'),
             )
           : null,
-      bottomNavigationBar: NavigationBar(
+      bottomNavigationBar: AppBottomNavigationBar(
         selectedIndex: _currentTabIndex,
         onDestinationSelected: (index) {
           setState(() => _currentTabIndex = index);

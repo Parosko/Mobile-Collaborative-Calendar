@@ -6,6 +6,7 @@ import 'package:table_calendar/table_calendar.dart';
 
 import 'package:project_cc/core/theme/app_colors.dart';
 import 'package:project_cc/core/theme/app_theme.dart';
+import 'package:project_cc/core/widgets/app_bottom_navigation_bar.dart';
 import 'package:project_cc/features/attendance/widgets/attendance_tab.dart';
 import 'package:project_cc/features/auth/pages/login_page.dart';
 import 'package:project_cc/features/auth/pages/register_page.dart';
@@ -107,18 +108,20 @@ void main() {
       expect(find.byType(FloatingActionButton), findsNothing);
       expect(find.text('Belum ada grup di folder ini.'), findsOneWidget);
 
+      expect(find.byType(AppBottomNavigationBar), findsOneWidget);
       expect(find.text('Kalender'), findsOneWidget);
-      expect(find.text('Grup'), findsOneWidget);
-      expect(find.text('Tugas'), findsOneWidget);
-      expect(find.text('Kehadiran'), findsOneWidget);
+      expect(
+        tester.widget<NavigationBar>(find.byType(NavigationBar)).labelBehavior,
+        NavigationDestinationLabelBehavior.onlyShowSelected,
+      );
 
-      await tester.tap(find.text('Grup'));
+      await tester.tap(find.byIcon(Icons.groups_outlined));
       await tester.pumpAndSettle();
       expect(find.text('Buat Grup'), findsOneWidget);
       expect(find.text('Gabung Kode'), findsOneWidget);
       expect(find.text('Belum Ada Grup di Semester 6'), findsOneWidget);
 
-      await tester.tap(find.text('Tugas'));
+      await tester.tap(find.byIcon(Icons.assignment_outlined));
       await tester.pumpAndSettle();
       expect(find.byType(TaskListView), findsOneWidget);
       expect(
@@ -126,7 +129,7 @@ void main() {
         findsOneWidget,
       );
 
-      await tester.tap(find.text('Kehadiran'));
+      await tester.tap(find.byIcon(Icons.fact_check_outlined));
       await tester.pumpAndSettle();
       expect(find.byType(AttendanceTab), findsOneWidget);
       expect(
@@ -157,27 +160,31 @@ void main() {
       expect(find.byType(TableCalendar<CalendarEvent>), findsOneWidget);
       expect(find.byType(FloatingActionButton), findsOneWidget);
 
-      await tester.tap(find.text('Tugas'));
+      await tester.tap(find.byIcon(Icons.assignment_outlined));
       await tester.pumpAndSettle();
       expect(find.text('Belum ada tugas di grup ini.'), findsOneWidget);
       expect(find.text('Tambah Tugas'), findsOneWidget);
 
-      await tester.tap(find.text('Aktivitas'));
+      await tester.tap(find.byIcon(Icons.history_outlined));
       await tester.pumpAndSettle();
       expect(
         find.text('Riwayat aktivitas memerlukan koneksi ke server.'),
         findsOneWidget,
       );
 
-      await tester.tap(find.text('Anggota'));
+      await tester.tap(find.byIcon(Icons.people_outline));
       await tester.pumpAndSettle();
       expect(find.text('Belum Ada Anggota'), findsOneWidget);
 
-      await tester.tap(find.text('Pengaturan'));
+      await tester.tap(find.byIcon(Icons.settings_outlined));
       await tester.pumpAndSettle();
       expect(find.text('Kode Undangan'), findsOneWidget);
       expect(find.text('Buat Kode'), findsOneWidget);
       expect(find.text('Pengingat & Notifikasi Grup'), findsOneWidget);
+      expect(
+        tester.widget<NavigationBar>(find.byType(NavigationBar)).labelBehavior,
+        NavigationDestinationLabelBehavior.onlyShowSelected,
+      );
     },
   );
 
@@ -323,6 +330,10 @@ void main() {
     expect(find.text('Rapat Proyek'), findsOneWidget);
     expect(find.text('Grup: Grup A'), findsOneWidget);
     expect(find.text('Grup: Grup B'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('schedule-type-icon-schedule-a')),
+      findsOneWidget,
+    );
 
     final scheduleAAccent = tester.widget<Container>(
       find.byKey(const ValueKey('schedule-accent-schedule-a')),

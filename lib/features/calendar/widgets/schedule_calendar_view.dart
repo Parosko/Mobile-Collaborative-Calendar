@@ -434,6 +434,13 @@ class _CalendarEventCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
+                Icon(
+                  Icons.calendar_month_outlined,
+                  key: ValueKey('schedule-type-icon-${event.scheduleId}'),
+                  color: CalendarAccentColors.forSchedule(event.scheduleId),
+                  size: 20,
+                ),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     event.title,
