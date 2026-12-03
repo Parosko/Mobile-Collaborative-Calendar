@@ -8,16 +8,16 @@ import '../../calendar/widgets/schedule_calendar_view.dart';
 import '../../groups/models/study_group.dart';
 import '../../groups/services/group_service.dart';
 import '../../groups/widgets/folder_groups_tab.dart';
+import '../../tasks/services/task_service.dart';
+import '../../tasks/widgets/task_form_dialog.dart';
+import '../../tasks/widgets/task_list_view.dart';
 import '../models/semester_folder.dart';
 import '../services/semester_folder_service.dart';
 import '../widgets/folder_name_dialog.dart';
 
 // Halaman utama folder semester dengan 4 tab: Kalender, Grup, Tugas, Kehadiran
 class FolderDetailPage extends StatefulWidget {
-  const FolderDetailPage({
-    super.key,
-    required this.folder,
-  });
+  const FolderDetailPage({super.key, required this.folder});
 
   final SemesterFolder folder;
 
@@ -33,6 +33,7 @@ class _FolderDetailPageState extends State<FolderDetailPage> {
     groups: [],
     schedules: [],
     changes: [],
+    tasks: [],
   );
   List<StudyGroup> _groups = [];
 
@@ -67,7 +68,10 @@ class _FolderDetailPageState extends State<FolderDetailPage> {
       if (mounted) {
         final cal = cached[0] as FolderCalendarData;
         final groups = cached[1] as List<StudyGroup>;
-        if (cal.groups.isNotEmpty || cal.schedules.isNotEmpty || groups.isNotEmpty) {
+        if (cal.groups.isNotEmpty ||
+            cal.schedules.isNotEmpty ||
+            cal.tasks.isNotEmpty ||
+            groups.isNotEmpty) {
           setState(() {
             _calendarData = cal;
             _groups = groups;
@@ -128,9 +132,9 @@ class _FolderDetailPageState extends State<FolderDetailPage> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _isSubmitting = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Gagal mengubah nama folder: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Gagal mengubah nama folder: $e')));
     }
   }
 
@@ -153,8 +157,170 @@ class _FolderDetailPageState extends State<FolderDetailPage> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _isSubmitting = false);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Gagal menghapus folder: $e')));
+    }
+  }
+
+  Future<void> _addTask() async {
+    if (_groups.isEmpty) return;
+    final selectedGroup = _groups.length == 1
+        ? _groups.single
+        : await showDialog<StudyGroup>(
+            context: context,
+            builder: (dialogContext) => SimpleDialog(
+              title: const Text('Pilih Grup'),
+              children: [
+                for (final group in _groups)
+                  SimpleDialogOption(
+                    onPressed: () => Navigator.of(dialogContext).pop(group),
+                    child: Text(group.name),
+                  ),
+              ],
+            ),
+          );
+    if (selectedGroup == null || !mounted) return;
+    final result = await TaskFormDialog.show(context);
+    if (result == null || !mounted) return;
+    setState(() => _isSubmitting = true);
+    try {
+      final task = await TaskService.instance.createTask(
+        groupId: selectedGroup.id,
+        groupName: selectedGroup.name,
+        title: result.title,
+        description: result.description,
+        assignedAt: result.assignedAt,
+        deadline: result.deadline,
+        isPrivate: result.isPrivate,
+      );
+      if (!mounted) return;
+      setState(() {
+        _calendarData = FolderCalendarData(
+          groups: _calendarData.groups,
+          schedules: _calendarData.schedules,
+          changes: _calendarData.changes,
+          tasks: [..._calendarData.tasks, task],
+        );
+        _isSubmitting = false;
+      });
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Gagal menghapus folder: $e')),
+        const SnackBar(content: Text('Tugas berhasil ditambahkan.')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Gagal menambahkan tugas: $e')));
+    }
+  }
+
+  Future<void> _editTask(String taskId) async {
+    final task = _calendarData.tasks
+        .where((item) => item.id == taskId)
+        .firstOrNull;
+    if (task == null) return;
+    final result = await TaskFormDialog.show(
+      context,
+      initialTask: task,
+      canChangePrivacy:
+          task.createdBy ==
+          (SupabaseService.isInitialized
+              ? SupabaseService.client.auth.currentUser?.id
+              : null),
+    );
+    if (result == null || !mounted) return;
+    setState(() => _isSubmitting = true);
+    try {
+      final updated = await TaskService.instance.updateTask(
+        task: task,
+        title: result.title,
+        description: result.description,
+        assignedAt: result.assignedAt,
+        deadline: result.deadline,
+        isPrivate: result.isPrivate,
+      );
+      if (!mounted) return;
+      setState(() {
+        _calendarData = FolderCalendarData(
+          groups: _calendarData.groups,
+          schedules: _calendarData.schedules,
+          changes: _calendarData.changes,
+          tasks: [
+            for (final item in _calendarData.tasks)
+              if (item.id == taskId) updated else item,
+          ],
+        );
+        _isSubmitting = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Gagal memperbarui tugas: $e')));
+    }
+  }
+
+  Future<void> _deleteTask(String taskId) async {
+    final task = _calendarData.tasks
+        .where((item) => item.id == taskId)
+        .firstOrNull;
+    if (task == null) return;
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'Hapus Tugas',
+      message: 'Hapus tugas "${task.title}" dari grup?',
+      confirmLabel: 'Hapus',
+    );
+    if (!confirmed || !mounted) return;
+    setState(() => _isSubmitting = true);
+    try {
+      await TaskService.instance.deleteTask(task);
+      if (!mounted) return;
+      setState(() {
+        _calendarData = FolderCalendarData(
+          groups: _calendarData.groups,
+          schedules: _calendarData.schedules,
+          changes: _calendarData.changes,
+          tasks: _calendarData.tasks
+              .where((item) => item.id != taskId)
+              .toList(),
+        );
+        _isSubmitting = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Gagal menghapus tugas: $e')));
+    }
+  }
+
+  Future<void> _updateTaskProgress(String taskId, String status) async {
+    try {
+      await TaskService.instance.updateProgress(taskId: taskId, status: status);
+      if (!mounted) return;
+      setState(() {
+        _calendarData = FolderCalendarData(
+          groups: _calendarData.groups,
+          schedules: _calendarData.schedules,
+          changes: _calendarData.changes,
+          tasks: [
+            for (final task in _calendarData.tasks)
+              if (task.id == taskId)
+                task.copyWith(progressStatus: status)
+              else
+                task,
+          ],
+        );
+      });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Gagal memperbarui progres tugas: $e')),
       );
     }
   }
@@ -166,9 +332,12 @@ class _FolderDetailPageState extends State<FolderDetailPage> {
           groups: _calendarData.groups,
           schedules: _calendarData.schedules,
           changes: _calendarData.changes,
+          tasks: _calendarData.tasks,
           isLoading: _isLoading,
           statusMessage: _statusMessage,
           onRefresh: _loadFolderData,
+          onEditTask: _editTask,
+          onDeleteTask: _deleteTask,
           emptyStateText: _calendarData.groups.isEmpty
               ? 'Belum ada grup di folder ini.'
               : 'Tidak ada jadwal pada tanggal ini.',
@@ -182,11 +351,17 @@ class _FolderDetailPageState extends State<FolderDetailPage> {
           onRefresh: _loadFolderData,
         );
       case 2:
-        return FeaturePlaceholderView(
-          icon: Icons.assignment_outlined,
-          title: 'Tugas ${_folder.name}',
-          description:
-              'Daftar tugas gabungan dan status progres pribadi dari grup di folder ini akan hadir di tahap berikutnya.',
+        return TaskListView(
+          tasks: _calendarData.tasks,
+          isLoading: _isLoading,
+          statusMessage: _statusMessage,
+          onRefresh: _loadFolderData,
+          onEditTask: _editTask,
+          onDeleteTask: _deleteTask,
+          onProgressChanged: _updateTaskProgress,
+          emptyText: _calendarData.groups.isEmpty
+              ? 'Tambahkan grup ke folder untuk mulai mengelola tugas.'
+              : 'Belum ada tugas di folder ini.',
         );
       case 3:
         return const FeaturePlaceholderView(
@@ -206,7 +381,9 @@ class _FolderDetailPageState extends State<FolderDetailPage> {
       appBar: AppBar(
         title: Text(_folder.name),
         actions: [
-          if (_currentTabIndex == 0 || _currentTabIndex == 1)
+          if (_currentTabIndex == 0 ||
+              _currentTabIndex == 1 ||
+              _currentTabIndex == 2)
             IconButton(
               tooltip: 'Segarkan',
               onPressed: _isLoading ? null : _loadFolderData,
@@ -245,6 +422,13 @@ class _FolderDetailPageState extends State<FolderDetailPage> {
           Expanded(child: _buildBody()),
         ],
       ),
+      floatingActionButton: _currentTabIndex == 2 && _groups.isNotEmpty
+          ? FloatingActionButton.extended(
+              onPressed: _isSubmitting ? null : _addTask,
+              icon: const Icon(Icons.add),
+              label: const Text('Tambah Tugas'),
+            )
+          : null,
       bottomNavigationBar: NavigationBar(
         selectedIndex: _currentTabIndex,
         onDestinationSelected: (index) {

@@ -7,15 +7,22 @@ import '../../../core/database/local_database.dart';
 import '../../../core/database/supabase_service.dart';
 import '../../calendar/models/group_schedule.dart';
 import '../../calendar/models/schedule_change.dart';
+import '../../tasks/models/group_task.dart';
+import '../../tasks/services/task_service.dart';
 import '../models/group_invite.dart';
 import '../models/group_member.dart';
 import '../models/study_group.dart';
 
 class GroupCalendarData {
-  const GroupCalendarData({required this.schedules, required this.changes});
+  const GroupCalendarData({
+    required this.schedules,
+    required this.changes,
+    this.tasks = const [],
+  });
 
   final List<GroupSchedule> schedules;
   final List<ScheduleChange> changes;
+  final List<GroupTask> tasks;
 }
 
 class GroupJoinException implements Exception {
@@ -274,6 +281,9 @@ class GroupService {
   }
 
   Future<GroupCalendarData> getCachedGroupCalendar(StudyGroup group) async {
+    final tasks = await TaskService.instance.getCachedTasks({
+      group.id: group.name,
+    });
     final scheduleRows = await LocalDatabase.instance.queryRows(
       CacheSchema.tableSchedules,
       where: 'group_id = ?',
@@ -291,7 +301,11 @@ class GroupService {
 
     final scheduleIds = schedules.map((s) => s.id).toList();
     if (scheduleIds.isEmpty) {
-      return const GroupCalendarData(schedules: [], changes: []);
+      return GroupCalendarData(
+        schedules: schedules,
+        changes: const [],
+        tasks: tasks,
+      );
     }
 
     final placeholders = List.filled(scheduleIds.length, '?').join(', ');
@@ -305,7 +319,11 @@ class GroupService {
         .map((row) => ScheduleChange.fromMap(Map<String, dynamic>.from(row)))
         .toList();
 
-    return GroupCalendarData(schedules: schedules, changes: changes);
+    return GroupCalendarData(
+      schedules: schedules,
+      changes: changes,
+      tasks: tasks,
+    );
   }
 
   Future<GroupCalendarData> fetchGroupCalendar(StudyGroup group) async {
@@ -326,10 +344,15 @@ class GroupService {
     final schedules = scheduleRows
         .map((row) => GroupSchedule.fromMap(row, groupName: group.name))
         .toList();
+    final tasks = await TaskService.instance.fetchTasks({group.id: group.name});
 
     final scheduleIds = schedules.map((s) => s.id).toList();
     if (scheduleIds.isEmpty) {
-      return const GroupCalendarData(schedules: [], changes: []);
+      return GroupCalendarData(
+        schedules: schedules,
+        changes: const [],
+        tasks: tasks,
+      );
     }
 
     final changeRows = List<Map<String, dynamic>>.from(
@@ -345,7 +368,11 @@ class GroupService {
     await _upsertCache(CacheSchema.tableScheduleChanges, changeRows);
 
     final changes = changeRows.map(ScheduleChange.fromMap).toList();
-    return GroupCalendarData(schedules: schedules, changes: changes);
+    return GroupCalendarData(
+      schedules: schedules,
+      changes: changes,
+      tasks: tasks,
+    );
   }
 
   Future<GroupSchedule> createGroupSchedule({

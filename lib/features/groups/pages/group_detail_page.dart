@@ -6,6 +6,9 @@ import '../../../core/widgets/confirm_dialog.dart';
 import '../../../core/widgets/feature_placeholder_view.dart';
 import '../../calendar/widgets/schedule_form_dialog.dart';
 import '../../calendar/widgets/schedule_calendar_view.dart';
+import '../../tasks/services/task_service.dart';
+import '../../tasks/widgets/task_form_dialog.dart';
+import '../../tasks/widgets/task_list_view.dart';
 import '../models/group_activity_log.dart';
 import '../models/group_invite.dart';
 import '../models/group_member.dart';
@@ -32,6 +35,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
   GroupCalendarData _calendarData = const GroupCalendarData(
     schedules: [],
     changes: [],
+    tasks: [],
   );
   List<GroupMember> _members = [];
   List<GroupInvite> _invites = [];
@@ -67,7 +71,8 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
       final cachedCal = await GroupService.instance.getCachedGroupCalendar(
         _group,
       );
-      if (mounted && cachedCal.schedules.isNotEmpty) {
+      if (mounted &&
+          (cachedCal.schedules.isNotEmpty || cachedCal.tasks.isNotEmpty)) {
         setState(() => _calendarData = cachedCal);
       }
     } catch (_) {
@@ -218,6 +223,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
         _calendarData = GroupCalendarData(
           schedules: [..._calendarData.schedules, schedule],
           changes: _calendarData.changes,
+          tasks: _calendarData.tasks,
         );
         _isSubmitting = false;
       });
@@ -268,6 +274,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
               if (item.id == scheduleId) updated else item,
           ],
           changes: _calendarData.changes,
+          tasks: _calendarData.tasks,
         );
         _isSubmitting = false;
       });
@@ -308,6 +315,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
           changes: _calendarData.changes
               .where((change) => change.scheduleId != scheduleId)
               .toList(),
+          tasks: _calendarData.tasks,
         );
         _isSubmitting = false;
       });
@@ -316,6 +324,140 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
       if (!mounted) return;
       setState(() => _isSubmitting = false);
       _showSnack('Gagal menghapus jadwal: $e');
+    }
+  }
+
+  Future<void> _addTask() async {
+    final result = await TaskFormDialog.show(context);
+    if (result == null || !mounted) return;
+
+    setState(() => _isSubmitting = true);
+    try {
+      final task = await TaskService.instance.createTask(
+        groupId: _group.id,
+        groupName: _group.name,
+        title: result.title,
+        description: result.description,
+        assignedAt: result.assignedAt,
+        deadline: result.deadline,
+        isPrivate: result.isPrivate,
+      );
+      if (!mounted) return;
+      setState(() {
+        _calendarData = GroupCalendarData(
+          schedules: _calendarData.schedules,
+          changes: _calendarData.changes,
+          tasks: [..._calendarData.tasks, task],
+        );
+        _isSubmitting = false;
+      });
+      _showSnack('Tugas berhasil ditambahkan.');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      _showSnack('Gagal menambahkan tugas: $e');
+    }
+  }
+
+  Future<void> _editTask(String taskId) async {
+    final task = _calendarData.tasks
+        .where((item) => item.id == taskId)
+        .firstOrNull;
+    if (task == null) return;
+    final result = await TaskFormDialog.show(
+      context,
+      initialTask: task,
+      canChangePrivacy:
+          task.createdBy ==
+          (SupabaseService.isInitialized
+              ? SupabaseService.client.auth.currentUser?.id
+              : null),
+    );
+    if (result == null || !mounted) return;
+    setState(() => _isSubmitting = true);
+    try {
+      final updated = await TaskService.instance.updateTask(
+        task: task,
+        title: result.title,
+        description: result.description,
+        assignedAt: result.assignedAt,
+        deadline: result.deadline,
+        isPrivate: result.isPrivate,
+      );
+      if (!mounted) return;
+      setState(() {
+        _calendarData = GroupCalendarData(
+          schedules: _calendarData.schedules,
+          changes: _calendarData.changes,
+          tasks: [
+            for (final item in _calendarData.tasks)
+              if (item.id == taskId) updated else item,
+          ],
+        );
+        _isSubmitting = false;
+      });
+      _showSnack('Tugas berhasil diperbarui.');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      _showSnack('Gagal memperbarui tugas: $e');
+    }
+  }
+
+  Future<void> _deleteTask(String taskId) async {
+    final task = _calendarData.tasks
+        .where((item) => item.id == taskId)
+        .firstOrNull;
+    if (task == null) return;
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'Hapus Tugas',
+      message: 'Hapus tugas "${task.title}" dari grup?',
+      confirmLabel: 'Hapus',
+    );
+    if (!confirmed || !mounted) return;
+    setState(() => _isSubmitting = true);
+    try {
+      await TaskService.instance.deleteTask(task);
+      if (!mounted) return;
+      setState(() {
+        _calendarData = GroupCalendarData(
+          schedules: _calendarData.schedules,
+          changes: _calendarData.changes,
+          tasks: _calendarData.tasks
+              .where((item) => item.id != taskId)
+              .toList(),
+        );
+        _isSubmitting = false;
+      });
+      _showSnack('Tugas berhasil dihapus.');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      _showSnack('Gagal menghapus tugas: $e');
+    }
+  }
+
+  Future<void> _updateTaskProgress(String taskId, String status) async {
+    try {
+      await TaskService.instance.updateProgress(taskId: taskId, status: status);
+      if (!mounted) return;
+      setState(() {
+        _calendarData = GroupCalendarData(
+          schedules: _calendarData.schedules,
+          changes: _calendarData.changes,
+          tasks: [
+            for (final task in _calendarData.tasks)
+              if (task.id == taskId)
+                task.copyWith(progressStatus: status)
+              else
+                task,
+          ],
+        );
+      });
+    } catch (e) {
+      if (!mounted) return;
+      _showSnack('Gagal memperbarui progres tugas: $e');
     }
   }
 
@@ -462,14 +604,22 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
           onRefresh: _loadAll,
           onEditSchedule: _editSchedule,
           onDeleteSchedule: _deleteSchedule,
+          tasks: _calendarData.tasks,
+          onEditTask: _editTask,
+          onDeleteTask: _deleteTask,
           emptyStateText: 'Belum ada jadwal di grup ini.',
         );
       case 1:
-        return FeaturePlaceholderView(
-          icon: Icons.assignment_outlined,
-          title: 'Tugas ${_group.name}',
-          description:
-              'Daftar tugas bersama untuk grup ini akan ditambahkan di tahap berikutnya.',
+        return TaskListView(
+          tasks: _calendarData.tasks,
+          isLoading: _isLoading,
+          statusMessage: _statusMessage,
+          onRefresh: _loadAll,
+          showGroupBadge: false,
+          onEditTask: _editTask,
+          onDeleteTask: _deleteTask,
+          onProgressChanged: _updateTaskProgress,
+          emptyText: 'Belum ada tugas di grup ini.',
         );
       case 2:
         return GroupActivityTab(
@@ -718,6 +868,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
         title: Text(_group.name),
         actions: [
           if (_currentTabIndex == 0 ||
+              _currentTabIndex == 1 ||
               _currentTabIndex == 2 ||
               _currentTabIndex == 3)
             IconButton(
@@ -729,11 +880,17 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
             ),
         ],
       ),
-      floatingActionButton: _currentTabIndex == 0
+      floatingActionButton: _currentTabIndex == 0 || _currentTabIndex == 1
           ? FloatingActionButton.extended(
-              onPressed: _isSubmitting ? null : _addSchedule,
+              onPressed: _isSubmitting
+                  ? null
+                  : _currentTabIndex == 0
+                  ? _addSchedule
+                  : _addTask,
               icon: const Icon(Icons.add),
-              label: const Text('Tambah Jadwal'),
+              label: Text(
+                _currentTabIndex == 0 ? 'Tambah Jadwal' : 'Tambah Tugas',
+              ),
             )
           : null,
       body: Column(

@@ -23,6 +23,8 @@ import 'package:project_cc/features/groups/pages/group_detail_page.dart';
 import 'package:project_cc/features/groups/widgets/group_activity_tab.dart';
 import 'package:project_cc/features/groups/widgets/group_form_dialog.dart';
 import 'package:project_cc/features/groups/widgets/folder_groups_tab.dart';
+import 'package:project_cc/features/tasks/models/group_task.dart';
+import 'package:project_cc/features/tasks/widgets/task_list_view.dart';
 import 'package:project_cc/main.dart';
 
 void main() {
@@ -117,7 +119,11 @@ void main() {
 
       await tester.tap(find.text('Tugas'));
       await tester.pumpAndSettle();
-      expect(find.text('Tugas Semester 6'), findsOneWidget);
+      expect(find.byType(TaskListView), findsOneWidget);
+      expect(
+        find.text('Tambahkan grup ke folder untuk mulai mengelola tugas.'),
+        findsOneWidget,
+      );
 
       await tester.tap(find.text('Kehadiran'));
       await tester.pumpAndSettle();
@@ -143,6 +149,11 @@ void main() {
       expect(find.text('Pemrograman Mobile'), findsOneWidget);
       expect(find.byType(TableCalendar<CalendarEvent>), findsOneWidget);
       expect(find.byType(FloatingActionButton), findsOneWidget);
+
+      await tester.tap(find.text('Tugas'));
+      await tester.pumpAndSettle();
+      expect(find.text('Belum ada tugas di grup ini.'), findsOneWidget);
+      expect(find.text('Tambah Tugas'), findsOneWidget);
 
       await tester.tap(find.text('Aktivitas'));
       await tester.pumpAndSettle();
@@ -335,6 +346,55 @@ void main() {
       findsOneWidget,
     );
     expect(find.byTooltip('Jadwal pribadi'), findsOneWidget);
+  });
+
+  testWidgets('Calendar renders task deadlines with distinct task visuals', (
+    WidgetTester tester,
+  ) async {
+    final deadline = DateUtils.dateOnly(
+      DateTime.now(),
+    ).add(const Duration(hours: 15));
+    final task = GroupTask(
+      id: 'task-1',
+      groupId: 'group-a',
+      groupName: 'Grup A',
+      title: 'Kumpulkan laporan',
+      assignedAt: DateTime.now(),
+      deadline: deadline,
+      createdBy: 'u-1',
+      version: 1,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ScheduleCalendarView(
+            groups: const [],
+            schedules: const [],
+            changes: const [],
+            tasks: [task],
+            showGroupFilter: false,
+            onRefresh: () async {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Kumpulkan laporan'), findsOneWidget);
+    expect(find.text('TUGAS'), findsOneWidget);
+    expect(find.text('Deadline 15:00'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('calendar-marker-task-task-1')),
+      findsOneWidget,
+    );
+    final marker = tester.widget<Container>(
+      find.byKey(const ValueKey('calendar-marker-task-task-1')),
+    );
+    expect(
+      (marker.decoration! as BoxDecoration).shape,
+      BoxShape.rectangle,
+    );
   });
 
   testWidgets('Group owner can move or delete a group from the folder menu', (

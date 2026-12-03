@@ -148,9 +148,11 @@ CREATE TABLE public.task_progress (
   status USER-DEFINED NOT NULL DEFAULT 'not_started'::task_status,
   updated_at timestamp with time zone NOT NULL DEFAULT now(),
   CONSTRAINT task_progress_pkey PRIMARY KEY (id),
-  CONSTRAINT task_progress_task_id_fkey FOREIGN KEY (task_id) REFERENCES public.tasks(id),
+  CONSTRAINT task_progress_task_id_fkey FOREIGN KEY (task_id) REFERENCES public.tasks(id) ON DELETE CASCADE,
   CONSTRAINT task_progress_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id)
 );
+CREATE UNIQUE INDEX idx_task_progress_task_user
+  ON public.task_progress (task_id, user_id);
 CREATE TABLE public.course_settings (
   id uuid NOT NULL DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL,
@@ -187,6 +189,6 @@ CREATE TABLE public.reminders (
   updated_at timestamp with time zone NOT NULL DEFAULT now(),
   CONSTRAINT reminders_pkey PRIMARY KEY (id),
   CONSTRAINT reminders_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id),
-  CONSTRAINT reminders_task_id_fkey FOREIGN KEY (task_id) REFERENCES public.tasks(id),
+  CONSTRAINT reminders_task_id_fkey FOREIGN KEY (task_id) REFERENCES public.tasks(id) ON DELETE CASCADE,
   CONSTRAINT reminders_schedule_id_fkey FOREIGN KEY (schedule_id) REFERENCES public.schedules(id)
 );

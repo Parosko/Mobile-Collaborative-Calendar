@@ -5,6 +5,8 @@ import '../../../core/database/local_database.dart';
 import '../../../core/database/supabase_service.dart';
 import '../models/group_schedule.dart';
 import '../models/schedule_change.dart';
+import '../../tasks/models/group_task.dart';
+import '../../tasks/services/task_service.dart';
 
 class JoinedGroupSummary {
   const JoinedGroupSummary({required this.id, required this.name});
@@ -18,11 +20,13 @@ class FolderCalendarData {
     required this.groups,
     required this.schedules,
     required this.changes,
+    this.tasks = const [],
   });
 
   final List<JoinedGroupSummary> groups;
   final List<GroupSchedule> schedules;
   final List<ScheduleChange> changes;
+  final List<GroupTask> tasks;
 }
 
 // Ambil jadwal gabungan dari semua grup di dalam satu folder semester
@@ -96,6 +100,8 @@ class FolderCalendarService {
     if (activeGroupIds.isEmpty) {
       return const FolderCalendarData(groups: [], schedules: [], changes: []);
     }
+    final groupNames = {for (final group in groups) group.id: group.name};
+    final tasks = await TaskService.instance.getCachedTasks(groupNames);
 
     final activePlaceholders = List.filled(
       activeGroupIds.length,
@@ -122,6 +128,7 @@ class FolderCalendarService {
         groups: groups,
         schedules: const [],
         changes: const [],
+        tasks: tasks,
       );
     }
 
@@ -143,6 +150,7 @@ class FolderCalendarService {
       groups: groups,
       schedules: schedules,
       changes: changes,
+      tasks: tasks,
     );
   }
 
@@ -192,6 +200,7 @@ class FolderCalendarService {
     if (activeGroupIds.isEmpty) {
       return const FolderCalendarData(groups: [], schedules: [], changes: []);
     }
+    final groupNames = {for (final group in groups) group.id: group.name};
 
     final scheduleRows = List<Map<String, dynamic>>.from(
       await _client
@@ -214,6 +223,7 @@ class FolderCalendarService {
         groupName: groupNameById[gId] ?? 'Grup',
       );
     }).toList();
+    final tasks = await TaskService.instance.fetchTasks(groupNames);
 
     final scheduleIds = schedules.map((s) => s.id).toList();
     if (scheduleIds.isEmpty) {
@@ -221,6 +231,7 @@ class FolderCalendarService {
         groups: groups,
         schedules: const [],
         changes: const [],
+        tasks: tasks,
       );
     }
 
@@ -243,6 +254,7 @@ class FolderCalendarService {
       groups: groups,
       schedules: schedules,
       changes: changes,
+      tasks: tasks,
     );
   }
 

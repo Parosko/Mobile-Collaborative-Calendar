@@ -1,3 +1,5 @@
+import '../../tasks/models/group_task.dart';
+
 // Event jadwal yang sudah di-resolve untuk tanggal tertentu di kalender
 class CalendarEvent {
   const CalendarEvent({
@@ -14,6 +16,7 @@ class CalendarEvent {
     this.isCancelled = false,
     this.isRescheduled = false,
     this.note,
+    this.task,
   });
 
   final String scheduleId;
@@ -29,4 +32,7 @@ class CalendarEvent {
   final bool isCancelled;
   final bool isRescheduled;
   final String? note;
+  final GroupTask? task;
+
+  bool get isTask => task != null;
 }
