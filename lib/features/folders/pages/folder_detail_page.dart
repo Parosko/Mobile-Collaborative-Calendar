@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../../core/database/supabase_service.dart';
 import '../../../core/widgets/confirm_dialog.dart';
-import '../../../core/widgets/feature_placeholder_view.dart';
+import '../../attendance/services/attendance_reminder_service.dart';
+import '../../attendance/widgets/attendance_tab.dart';
 import '../../calendar/services/folder_calendar_service.dart';
 import '../../calendar/widgets/schedule_calendar_view.dart';
 import '../../groups/models/study_group.dart';
@@ -101,6 +102,15 @@ class _FolderDetailPageState extends State<FolderDetailPage> {
         _isLoading = false;
         _statusMessage =
             'Belum dapat menyegarkan data dari server (menampilkan data lokal).';
+      });
+    }
+
+    try {
+      await AttendanceReminderService.instance.syncForCurrentUser();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _statusMessage ??= 'Pengingat kehadiran belum tersinkron: $error';
       });
     }
   }
@@ -383,11 +393,11 @@ class _FolderDetailPageState extends State<FolderDetailPage> {
               : 'Belum ada tugas di folder ini.',
         );
       case 3:
-        return const FeaturePlaceholderView(
-          icon: Icons.fact_check_outlined,
-          title: 'Kehadiran Pribadi',
-          description:
-              'Pencatatan kehadiran dan batas ketidakhadiran per mata kuliah akan ditambahkan di tahap berikutnya.',
+        return AttendanceTab(
+          schedules: _calendarData.schedules,
+          changes: _calendarData.changes,
+          isLoading: _isLoading,
+          onRefresh: _loadFolderData,
         );
       default:
         return const SizedBox.shrink();
@@ -402,7 +412,8 @@ class _FolderDetailPageState extends State<FolderDetailPage> {
         actions: [
           if (_currentTabIndex == 0 ||
               _currentTabIndex == 1 ||
-              _currentTabIndex == 2)
+              _currentTabIndex == 2 ||
+              _currentTabIndex == 3)
             IconButton(
               tooltip: 'Segarkan',
               onPressed: _isLoading ? null : _loadFolderData,

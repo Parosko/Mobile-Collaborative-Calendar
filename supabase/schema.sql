@@ -156,15 +156,20 @@ CREATE UNIQUE INDEX idx_task_progress_task_user
 CREATE TABLE public.course_settings (
   id uuid NOT NULL DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL,
+  schedule_id uuid,
   course_name text NOT NULL,
   max_absences integer NOT NULL DEFAULT 3 CHECK (max_absences >= 0),
   count_permission_as_absence boolean NOT NULL DEFAULT false,
   count_sick_as_absence boolean NOT NULL DEFAULT false,
+  attendance_enabled boolean NOT NULL DEFAULT false,
   created_at timestamp with time zone NOT NULL DEFAULT now(),
   updated_at timestamp with time zone NOT NULL DEFAULT now(),
   CONSTRAINT course_settings_pkey PRIMARY KEY (id),
-  CONSTRAINT course_settings_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id)
+  CONSTRAINT course_settings_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id),
+  CONSTRAINT course_settings_schedule_id_fkey FOREIGN KEY (schedule_id) REFERENCES public.schedules(id) ON DELETE SET NULL
 );
+CREATE UNIQUE INDEX idx_course_settings_user_schedule
+  ON public.course_settings (user_id, schedule_id);
 CREATE TABLE public.attendance (
   id uuid NOT NULL DEFAULT gen_random_uuid(),
   course_setting_id uuid NOT NULL,
@@ -178,6 +183,8 @@ CREATE TABLE public.attendance (
   CONSTRAINT attendance_course_setting_id_fkey FOREIGN KEY (course_setting_id) REFERENCES public.course_settings(id),
   CONSTRAINT attendance_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id)
 );
+CREATE UNIQUE INDEX idx_attendance_setting_date
+  ON public.attendance (course_setting_id, class_date);
 CREATE TABLE public.reminders (
   id uuid NOT NULL DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL,

@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/database/cache_schema.dart';
 import '../../../core/database/local_database.dart';
 import '../../../core/database/supabase_service.dart';
+import '../../attendance/services/attendance_reminder_service.dart';
 import '../models/user_profile.dart';
 
 class AuthActionResult {
@@ -105,10 +106,23 @@ class AuthService {
 
   // Logout & bersihkan cache lokal biar data akun lama tidak nyangkut
   Future<void> signOut() async {
+    Object? reminderError;
+    try {
+      await AttendanceReminderService.instance.cancelAll();
+    } catch (error) {
+      reminderError = error;
+    }
+
     try {
       await _client.auth.signOut();
     } finally {
       await LocalDatabase.instance.clearAllCache();
+    }
+    if (reminderError != null) {
+      throw StateError(
+        'Sesi berhasil diakhiri, tetapi pengingat lokal gagal dibersihkan: '
+        '$reminderError',
+      );
     }
   }
 

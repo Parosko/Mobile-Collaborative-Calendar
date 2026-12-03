@@ -76,6 +76,24 @@ class LocalDatabase {
             'ADD COLUMN is_private INTEGER NOT NULL DEFAULT 0',
           );
         }
+        if (oldVersion >= 2 && oldVersion < 6) {
+          await db.execute(
+            'ALTER TABLE ${CacheSchema.tableCourseSettings} '
+            'ADD COLUMN schedule_id TEXT',
+          );
+          await db.execute(
+            'ALTER TABLE ${CacheSchema.tableCourseSettings} '
+            'ADD COLUMN attendance_enabled INTEGER NOT NULL DEFAULT 0',
+          );
+          await db.execute(
+            'CREATE UNIQUE INDEX IF NOT EXISTS idx_course_settings_user_schedule '
+            'ON ${CacheSchema.tableCourseSettings} (user_id, schedule_id)',
+          );
+          await db.execute(
+            'CREATE UNIQUE INDEX IF NOT EXISTS idx_attendance_setting_date '
+            'ON ${CacheSchema.tableAttendance} (course_setting_id, class_date)',
+          );
+        }
       },
     );
   }

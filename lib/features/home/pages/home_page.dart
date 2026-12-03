@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../attendance/services/attendance_reminder_service.dart';
 import '../../folders/models/semester_folder.dart';
 import '../../folders/pages/folder_detail_page.dart';
 import '../../folders/services/semester_folder_service.dart';
@@ -14,16 +15,31 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
+class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   List<SemesterFolder> _folders = [];
   bool _isLoading = true;
   bool _isSubmitting = false;
   String? _statusMessage;
+  String? _reminderError;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadFolders();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _syncAttendanceReminders();
+    }
   }
 
   // Cache-first: tampilkan cache SQLite dulu, lalu refresh dari Supabase
@@ -56,6 +72,21 @@ class _HomePageState extends State<HomePage> {
         _statusMessage =
             'Belum dapat memuat data terbaru dari server. Periksa koneksi internet.';
       });
+    }
+
+    await _syncAttendanceReminders();
+  }
+
+  Future<void> _syncAttendanceReminders() async {
+    try {
+      await AttendanceReminderService.instance.syncForCurrentUser();
+      if (mounted) setState(() => _reminderError = null);
+    } catch (error) {
+      if (mounted) {
+        setState(
+          () => _reminderError = 'Pengingat kehadiran belum tersinkron: $error',
+        );
+      }
     }
   }
 
@@ -210,6 +241,14 @@ class _HomePageState extends State<HomePage> {
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
+              ),
+            ),
+          if (_reminderError != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Text(
+                _reminderError!,
+                style: TextStyle(color: theme.colorScheme.error),
               ),
             ),
           Expanded(

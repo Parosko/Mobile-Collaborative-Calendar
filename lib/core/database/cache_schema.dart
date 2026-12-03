@@ -16,7 +16,7 @@ class CacheSchema {
   CacheSchema._();
 
   static const String databaseName = 'kalender_akademis_cache.db';
-  static const int databaseVersion = 5;
+  static const int databaseVersion = 6;
 
   // Tabel infrastruktur cache
   static const String tableCacheMeta = 'cache_meta';
@@ -182,10 +182,12 @@ class CacheSchema {
     CREATE TABLE IF NOT EXISTS $tableCourseSettings (
       id TEXT PRIMARY KEY,
       user_id TEXT NOT NULL,
+      schedule_id TEXT,
       course_name TEXT NOT NULL,
       max_absences INTEGER NOT NULL DEFAULT 3,
       count_permission_as_absence INTEGER NOT NULL DEFAULT 0,
       count_sick_as_absence INTEGER NOT NULL DEFAULT 0,
+      attendance_enabled INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     )
@@ -228,7 +230,9 @@ class CacheSchema {
     'CREATE INDEX IF NOT EXISTS idx_tasks_group_deadline ON $tableTasks (group_id, deadline)',
     'CREATE INDEX IF NOT EXISTS idx_task_progress_user_task ON $tableTaskProgress (user_id, task_id)',
     'CREATE INDEX IF NOT EXISTS idx_course_settings_user ON $tableCourseSettings (user_id)',
+    'CREATE UNIQUE INDEX IF NOT EXISTS idx_course_settings_user_schedule ON $tableCourseSettings (user_id, schedule_id)',
     'CREATE INDEX IF NOT EXISTS idx_attendance_user_course_date ON $tableAttendance (user_id, course_setting_id, class_date)',
+    'CREATE UNIQUE INDEX IF NOT EXISTS idx_attendance_setting_date ON $tableAttendance (course_setting_id, class_date)',
     'CREATE INDEX IF NOT EXISTS idx_reminders_user_enabled ON $tableReminders (user_id, is_enabled)',
   ];
 

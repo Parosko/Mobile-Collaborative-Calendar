@@ -6,6 +6,7 @@ import 'package:table_calendar/table_calendar.dart';
 
 import 'package:project_cc/core/theme/app_colors.dart';
 import 'package:project_cc/core/theme/app_theme.dart';
+import 'package:project_cc/features/attendance/widgets/attendance_tab.dart';
 import 'package:project_cc/features/auth/pages/login_page.dart';
 import 'package:project_cc/features/auth/pages/register_page.dart';
 import 'package:project_cc/features/calendar/models/calendar_event.dart';
@@ -127,7 +128,13 @@ void main() {
 
       await tester.tap(find.text('Kehadiran'));
       await tester.pumpAndSettle();
-      expect(find.text('Kehadiran Pribadi'), findsOneWidget);
+      expect(find.byType(AttendanceTab), findsOneWidget);
+      expect(
+        find.textContaining(
+          'Pengaturan dan catatan kehadiran hanya tersimpan di akun Anda.',
+        ),
+        findsOneWidget,
+      );
     },
   );
 
