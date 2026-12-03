@@ -6,8 +6,10 @@ import '../../../core/widgets/feature_placeholder_view.dart';
 import '../../calendar/services/folder_calendar_service.dart';
 import '../../calendar/widgets/schedule_calendar_view.dart';
 import '../../groups/models/study_group.dart';
+import '../../groups/pages/group_detail_page.dart';
 import '../../groups/services/group_service.dart';
 import '../../groups/widgets/folder_groups_tab.dart';
+import '../../tasks/models/group_task.dart';
 import '../../tasks/services/task_service.dart';
 import '../../tasks/widgets/task_form_dialog.dart';
 import '../../tasks/widgets/task_list_view.dart';
@@ -325,6 +327,22 @@ class _FolderDetailPageState extends State<FolderDetailPage> {
     }
   }
 
+  Future<void> _openTaskFromCalendar(GroupTask task) async {
+    final group = _groups.where((item) => item.id == task.groupId).firstOrNull;
+    if (group == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Grup asal tugas tidak tersedia.')),
+      );
+      return;
+    }
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => GroupDetailPage(group: group, initialTabIndex: 1),
+      ),
+    );
+    if (mounted) await _loadFolderData();
+  }
+
   Widget _buildBody() {
     switch (_currentTabIndex) {
       case 0:
@@ -336,6 +354,7 @@ class _FolderDetailPageState extends State<FolderDetailPage> {
           isLoading: _isLoading,
           statusMessage: _statusMessage,
           onRefresh: _loadFolderData,
+          onTapTask: _openTaskFromCalendar,
           onEditTask: _editTask,
           onDeleteTask: _deleteTask,
           emptyStateText: _calendarData.groups.isEmpty

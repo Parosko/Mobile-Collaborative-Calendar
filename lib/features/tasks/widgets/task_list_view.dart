@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../../../core/theme/app_colors.dart';
 import '../models/group_task.dart';
 
-class TaskListView extends StatelessWidget {
+class TaskListView extends StatefulWidget {
   const TaskListView({
     super.key,
     required this.tasks,
@@ -11,7 +12,7 @@ class TaskListView extends StatelessWidget {
     this.isLoading = false,
     this.statusMessage,
     this.emptyText = 'Belum ada tugas.',
-    this.showGroupBadge = true,
+    this.showGroupName = true,
     this.onEditTask,
     this.onDeleteTask,
     this.onProgressChanged,
@@ -22,20 +23,28 @@ class TaskListView extends StatelessWidget {
   final bool isLoading;
   final String? statusMessage;
   final String emptyText;
-  final bool showGroupBadge;
+  final bool showGroupName;
   final Future<void> Function(String taskId)? onEditTask;
   final Future<void> Function(String taskId)? onDeleteTask;
   final Future<void> Function(String taskId, String status)? onProgressChanged;
 
-  static String progressLabel(String status) => switch (status) {
-    'in_progress' => 'Dikerjakan',
-    'completed' => 'Selesai',
-    _ => 'Belum dimulai',
-  };
+  @override
+  State<TaskListView> createState() => _TaskListViewState();
+}
+
+class _TaskListViewState extends State<TaskListView> {
+  String _selectedStatus = 'all';
 
   @override
   Widget build(BuildContext context) {
-    final sortedTasks = [...tasks]
+    final filteredTasks = widget.tasks
+        .where(
+          (task) =>
+              _selectedStatus == 'all' ||
+              task.progressStatus == _selectedStatus,
+        )
+        .toList();
+    final sortedTasks = [...filteredTasks]
       ..sort((a, b) {
         final aDeadline = a.deadline;
         final bDeadline = b.deadline;
@@ -48,21 +57,23 @@ class TaskListView extends StatelessWidget {
       });
 
     return RefreshIndicator(
-      onRefresh: onRefresh,
+      onRefresh: widget.onRefresh,
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
         children: [
-          if (statusMessage != null)
+          if (widget.statusMessage != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
               child: Text(
-                statusMessage!,
+                widget.statusMessage!,
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
               ),
             ),
-          if (sortedTasks.isEmpty && !isLoading)
+          _buildProgressFilter(context),
+          const SizedBox(height: 12),
+          if (sortedTasks.isEmpty && !widget.isLoading)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 40),
               child: Column(
@@ -74,7 +85,9 @@ class TaskListView extends StatelessWidget {
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    emptyText,
+                    widget.tasks.isEmpty
+                        ? widget.emptyText
+                        : 'Tidak ada tugas dengan progres ini.',
                     textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -89,35 +102,117 @@ class TaskListView extends StatelessWidget {
                 padding: const EdgeInsets.only(bottom: 10),
                 child: _TaskListCard(
                   task: task,
-                  showGroupBadge: showGroupBadge,
-                  onEdit: onEditTask == null
+                  showGroupName: widget.showGroupName,
+                  onEdit: widget.onEditTask == null
                       ? null
-                      : () => onEditTask!(task.id),
-                  onDelete: onDeleteTask == null
+                      : () => widget.onEditTask!(task.id),
+                  onDelete: widget.onDeleteTask == null
                       ? null
-                      : () => onDeleteTask!(task.id),
-                  onProgressChanged: onProgressChanged == null
+                      : () => widget.onDeleteTask!(task.id),
+                  onProgressChanged: widget.onProgressChanged == null
                       ? null
-                      : (status) => onProgressChanged!(task.id, status),
+                      : (status) => widget.onProgressChanged!(task.id, status),
                 ),
               ),
         ],
       ),
     );
   }
+
+  Widget _buildProgressFilter(BuildContext context) {
+    final theme = Theme.of(context);
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: PopupMenuButton<String>(
+        initialValue: _selectedStatus,
+        tooltip: 'Filter progres',
+        position: PopupMenuPosition.under,
+        constraints: const BoxConstraints(minWidth: 210, maxWidth: 210),
+        onSelected: (value) => setState(() => _selectedStatus = value),
+        itemBuilder: (context) => [
+          _filterMenuItem('all', 'Semua status', Icons.filter_list, theme),
+          _filterMenuItem(
+            'not_started',
+            'Belum dimulai',
+            Icons.radio_button_unchecked,
+            theme,
+          ),
+          _filterMenuItem(
+            'in_progress',
+            'Dikerjakan',
+            Icons.pending_actions,
+            theme,
+          ),
+          _filterMenuItem('completed', 'Selesai', Icons.check_circle, theme),
+        ],
+        child: Container(
+          width: 210,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            border: Border.all(color: theme.colorScheme.outlineVariant),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.filter_list, color: theme.colorScheme.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  _filterLabel(_selectedStatus),
+                  style: theme.textTheme.bodyMedium,
+                ),
+              ),
+              const Icon(Icons.arrow_drop_down),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  PopupMenuItem<String> _filterMenuItem(
+    String value,
+    String label,
+    IconData icon,
+    ThemeData theme,
+  ) {
+    final color = switch (value) {
+      'not_started' => theme.colorScheme.onSurfaceVariant,
+      'in_progress' => theme.colorScheme.primary,
+      'completed' => AppColors.successText,
+      _ => theme.colorScheme.primary,
+    };
+    return PopupMenuItem(
+      value: value,
+      child: Row(
+        children: [
+          Icon(icon, size: 20, color: color),
+          const SizedBox(width: 10),
+          Expanded(child: Text(label, overflow: TextOverflow.ellipsis)),
+        ],
+      ),
+    );
+  }
+
+  String _filterLabel(String status) => switch (status) {
+    'not_started' => 'Belum dimulai',
+    'in_progress' => 'Dikerjakan',
+    'completed' => 'Selesai',
+    _ => 'Semua status',
+  };
 }
 
 class _TaskListCard extends StatelessWidget {
   const _TaskListCard({
     required this.task,
-    required this.showGroupBadge,
+    required this.showGroupName,
     this.onEdit,
     this.onDelete,
     this.onProgressChanged,
   });
 
   final GroupTask task;
-  final bool showGroupBadge;
+  final bool showGroupName;
   final VoidCallback? onEdit;
   final VoidCallback? onDelete;
   final ValueChanged<String>? onProgressChanged;
@@ -128,6 +223,7 @@ class _TaskListCard extends StatelessWidget {
     final deadline = task.deadline == null
         ? 'Tanpa deadline'
         : DateFormat('d MMM yyyy • HH:mm', 'id_ID').format(task.deadline!);
+    final progress = _progressVisual(task.progressStatus, theme);
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -192,12 +288,23 @@ class _TaskListCard extends StatelessWidget {
                 Text('Deadline: $deadline', style: theme.textTheme.bodySmall),
               ],
             ),
-            if (showGroupBadge && task.groupName.isNotEmpty) ...[
+            if (showGroupName && task.groupName.isNotEmpty) ...[
               const SizedBox(height: 8),
-              Chip(
-                visualDensity: VisualDensity.compact,
-                avatar: const Icon(Icons.groups_outlined, size: 16),
-                label: Text(task.groupName),
+              Row(
+                children: [
+                  Icon(
+                    Icons.groups_outlined,
+                    size: 16,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Grup: ${task.groupName}',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
               ),
             ],
             if (task.description?.isNotEmpty == true) ...[
@@ -211,14 +318,31 @@ class _TaskListCard extends StatelessWidget {
             ],
             if (onProgressChanged != null) ...[
               const SizedBox(height: 8),
+              Text('Progres pribadi', style: theme.textTheme.labelMedium),
               Row(
                 children: [
-                  Text('Progres pribadi', style: theme.textTheme.labelMedium),
+                  Icon(progress.icon, color: progress.color, size: 20),
                   const SizedBox(width: 8),
                   Expanded(
                     child: DropdownButton<String>(
                       isExpanded: true,
                       value: task.progressStatus,
+                      selectedItemBuilder: (context) =>
+                          ['not_started', 'in_progress', 'completed'].map((
+                            status,
+                          ) {
+                            final itemProgress = _progressVisual(status, theme);
+                            return Align(
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                itemProgress.label,
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  color: itemProgress.color,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            );
+                          }).toList(),
                       onChanged: (value) {
                         if (value != null) onProgressChanged!(value);
                       },
@@ -246,4 +370,27 @@ class _TaskListCard extends StatelessWidget {
       ),
     );
   }
+}
+
+({String label, IconData icon, Color color}) _progressVisual(
+  String status,
+  ThemeData theme,
+) {
+  return switch (status) {
+    'in_progress' => (
+      label: 'Dikerjakan',
+      icon: Icons.pending_actions,
+      color: theme.colorScheme.primary,
+    ),
+    'completed' => (
+      label: 'Selesai',
+      icon: Icons.check_circle,
+      color: AppColors.successText,
+    ),
+    _ => (
+      label: 'Belum dimulai',
+      icon: Icons.radio_button_unchecked,
+      color: theme.colorScheme.onSurfaceVariant,
+    ),
+  };
 }

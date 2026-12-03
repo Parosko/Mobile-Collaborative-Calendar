@@ -314,8 +314,8 @@ void main() {
 
     expect(find.text('Kuliah Matematika'), findsOneWidget);
     expect(find.text('Rapat Proyek'), findsOneWidget);
-    expect(find.text('Grup A'), findsOneWidget);
-    expect(find.text('Grup B'), findsOneWidget);
+    expect(find.text('Grup: Grup A'), findsOneWidget);
+    expect(find.text('Grup: Grup B'), findsOneWidget);
 
     final scheduleAAccent = tester.widget<Container>(
       find.byKey(const ValueKey('schedule-accent-schedule-a')),
@@ -327,15 +327,7 @@ void main() {
     final scheduleBColor = (scheduleBAccent.decoration! as BoxDecoration).color;
     expect(scheduleAColor, isNot(scheduleBColor));
 
-    final groupABadge = tester.widget<Container>(
-      find.byKey(const ValueKey('group-badge-group-a')),
-    );
-    final groupBBadge = tester.widget<Container>(
-      find.byKey(const ValueKey('group-badge-group-b')),
-    );
-    final groupAColor = (groupABadge.decoration! as BoxDecoration).color;
-    final groupBColor = (groupBBadge.decoration! as BoxDecoration).color;
-    expect(groupAColor, isNot(groupBColor));
+    expect(find.byType(Chip), findsNothing);
 
     expect(
       find.byKey(const ValueKey('calendar-marker-schedule-a')),
@@ -351,6 +343,7 @@ void main() {
   testWidgets('Calendar renders task deadlines with distinct task visuals', (
     WidgetTester tester,
   ) async {
+    String? openedTaskId;
     final deadline = DateUtils.dateOnly(
       DateTime.now(),
     ).add(const Duration(hours: 15));
@@ -375,6 +368,9 @@ void main() {
             tasks: [task],
             showGroupFilter: false,
             onRefresh: () async {},
+            onTapTask: (task) async {
+              openedTaskId = task.id;
+            },
           ),
         ),
       ),
@@ -382,8 +378,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Kumpulkan laporan'), findsOneWidget);
-    expect(find.text('TUGAS'), findsOneWidget);
+    expect(find.text('TUGAS'), findsNothing);
     expect(find.text('Deadline 15:00'), findsOneWidget);
+    expect(find.byType(Chip), findsNothing);
     expect(
       find.byKey(const ValueKey('calendar-marker-task-task-1')),
       findsOneWidget,
@@ -391,10 +388,82 @@ void main() {
     final marker = tester.widget<Container>(
       find.byKey(const ValueKey('calendar-marker-task-task-1')),
     );
+    expect((marker.decoration! as BoxDecoration).shape, BoxShape.rectangle);
     expect(
-      (marker.decoration! as BoxDecoration).shape,
-      BoxShape.rectangle,
+      find.byKey(const ValueKey('calendar-marker-diamond-task-1')),
+      findsOneWidget,
     );
+    await tester.tap(find.text('Kumpulkan laporan'));
+    await tester.pumpAndSettle();
+    expect(openedTaskId, 'task-1');
+  });
+
+  testWidgets('Group detail can open directly on its task tab', (
+    WidgetTester tester,
+  ) async {
+    const group = StudyGroup(
+      id: 'group-1',
+      name: 'Grup A',
+      createdBy: 'user-1',
+      myRole: 'owner',
+    );
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: GroupDetailPage(group: group, initialTabIndex: 1),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Belum ada tugas di grup ini.'), findsOneWidget);
+    expect(find.text('Tambah Tugas'), findsOneWidget);
+  });
+
+  testWidgets('Task list filters by personal progress and shows status icons', (
+    WidgetTester tester,
+  ) async {
+    GroupTask createTask(String id, String status) => GroupTask(
+      id: id,
+      groupId: 'group-1',
+      groupName: 'Grup',
+      title: 'Tugas $id',
+      assignedAt: DateTime(2026, 12, 1),
+      createdBy: 'user-1',
+      version: 1,
+      progressStatus: status,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TaskListView(
+            tasks: [
+              createTask('awal', 'not_started'),
+              createTask('proses', 'in_progress'),
+              createTask('selesai', 'completed'),
+            ],
+            onRefresh: () async {},
+            onProgressChanged: (_, _) async {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Tugas awal'), findsOneWidget);
+    expect(find.byIcon(Icons.radio_button_unchecked), findsOneWidget);
+    expect(find.byIcon(Icons.pending_actions), findsOneWidget);
+    expect(find.byIcon(Icons.check_circle), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Filter progres'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Selesai').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Tugas selesai'), findsOneWidget);
+    expect(find.text('Tugas awal'), findsNothing);
+    expect(find.byIcon(Icons.check_circle), findsOneWidget);
+    expect(find.byIcon(Icons.pending_actions), findsNothing);
   });
 
   testWidgets('Group owner can move or delete a group from the folder menu', (

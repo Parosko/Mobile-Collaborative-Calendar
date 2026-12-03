@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
@@ -24,12 +26,13 @@ class ScheduleCalendarView extends StatefulWidget {
     this.isLoading = false,
     this.statusMessage,
     this.showGroupFilter = true,
-    this.showGroupBadge = true,
+    this.showGroupName = true,
     this.emptyStateText = 'Tidak ada jadwal pada tanggal ini.',
     this.onEditSchedule,
     this.onDeleteSchedule,
     this.onEditTask,
     this.onDeleteTask,
+    this.onTapTask,
   });
 
   final List<JoinedGroupSummary> groups;
@@ -40,12 +43,13 @@ class ScheduleCalendarView extends StatefulWidget {
   final bool isLoading;
   final String? statusMessage;
   final bool showGroupFilter;
-  final bool showGroupBadge;
+  final bool showGroupName;
   final String emptyStateText;
   final Future<void> Function(String scheduleId)? onEditSchedule;
   final Future<void> Function(String scheduleId)? onDeleteSchedule;
   final Future<void> Function(String taskId)? onEditTask;
   final Future<void> Function(String taskId)? onDeleteTask;
+  final Future<void> Function(GroupTask task)? onTapTask;
 
   @override
   State<ScheduleCalendarView> createState() => _ScheduleCalendarViewState();
@@ -215,27 +219,35 @@ class _ScheduleCalendarViewState extends State<ScheduleCalendarView> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       for (final event in events.take(3))
-                        Container(
-                          key: ValueKey(
-                            event.isTask
-                                ? 'calendar-marker-task-${event.scheduleId}'
-                                : 'calendar-marker-${event.scheduleId}',
-                          ),
-                          width: 6,
-                          height: 6,
-                          margin: const EdgeInsets.symmetric(horizontal: 1),
-                          decoration: BoxDecoration(
-                            color: event.isTask
-                                ? theme.colorScheme.tertiary
-                                : CalendarAccentColors.forSchedule(
-                                    event.scheduleId,
-                                  ),
-                            shape: event.isTask
-                                ? BoxShape.rectangle
-                                : BoxShape.circle,
-                            borderRadius: event.isTask
-                                ? BorderRadius.circular(1)
-                                : null,
+                        Transform.rotate(
+                          key: event.isTask
+                              ? ValueKey(
+                                  'calendar-marker-diamond-${event.scheduleId}',
+                                )
+                              : null,
+                          angle: event.isTask ? math.pi / 4 : 0,
+                          child: Container(
+                            key: ValueKey(
+                              event.isTask
+                                  ? 'calendar-marker-task-${event.scheduleId}'
+                                  : 'calendar-marker-${event.scheduleId}',
+                            ),
+                            width: event.isTask ? 7 : 6,
+                            height: event.isTask ? 7 : 6,
+                            margin: const EdgeInsets.symmetric(horizontal: 2),
+                            decoration: BoxDecoration(
+                              color: event.isTask
+                                  ? theme.colorScheme.tertiary
+                                  : CalendarAccentColors.forSchedule(
+                                      event.scheduleId,
+                                    ),
+                              shape: event.isTask
+                                  ? BoxShape.rectangle
+                                  : BoxShape.circle,
+                              borderRadius: event.isTask
+                                  ? BorderRadius.circular(1)
+                                  : null,
+                            ),
                           ),
                         ),
                     ],
@@ -318,11 +330,12 @@ class _ScheduleCalendarViewState extends State<ScheduleCalendarView> {
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
                 child: _CalendarEventCard(
                   event: event,
-                  showGroupBadge: widget.showGroupBadge,
+                  showGroupName: widget.showGroupName,
                   onEditSchedule: widget.onEditSchedule,
                   onDeleteSchedule: widget.onDeleteSchedule,
                   onEditTask: widget.onEditTask,
                   onDeleteTask: widget.onDeleteTask,
+                  onTapTask: widget.onTapTask,
                 ),
               ),
         ],
@@ -352,12 +365,15 @@ class _CalendarLegend extends StatelessWidget {
           const SizedBox(width: 6),
           Text('Jadwal', style: theme.textTheme.labelSmall),
           const SizedBox(width: 16),
-          Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(
-              color: theme.colorScheme.tertiary,
-              borderRadius: BorderRadius.circular(2),
+          Transform.rotate(
+            angle: math.pi / 4,
+            child: Container(
+              width: 7,
+              height: 7,
+              decoration: BoxDecoration(
+                color: theme.colorScheme.tertiary,
+                borderRadius: BorderRadius.circular(1),
+              ),
             ),
           ),
           const SizedBox(width: 6),
@@ -371,28 +387,31 @@ class _CalendarLegend extends StatelessWidget {
 class _CalendarEventCard extends StatelessWidget {
   const _CalendarEventCard({
     required this.event,
-    required this.showGroupBadge,
+    required this.showGroupName,
     this.onEditSchedule,
     this.onDeleteSchedule,
     this.onEditTask,
     this.onDeleteTask,
+    this.onTapTask,
   });
 
   final CalendarEvent event;
-  final bool showGroupBadge;
+  final bool showGroupName;
   final Future<void> Function(String scheduleId)? onEditSchedule;
   final Future<void> Function(String scheduleId)? onDeleteSchedule;
   final Future<void> Function(String taskId)? onEditTask;
   final Future<void> Function(String taskId)? onDeleteTask;
+  final Future<void> Function(GroupTask task)? onTapTask;
 
   @override
   Widget build(BuildContext context) {
     if (event.task case final task?) {
       return _TaskCalendarCard(
         task: task,
-        showGroupBadge: showGroupBadge,
+        showGroupName: showGroupName,
         onEdit: onEditTask,
         onDelete: onDeleteTask,
+        onTap: onTapTask,
       );
     }
     final theme = Theme.of(context);
@@ -435,29 +454,6 @@ class _CalendarEventCard extends StatelessWidget {
                       color: theme.colorScheme.secondary,
                     ),
                   ),
-                if (showGroupBadge && event.groupName.isNotEmpty) ...[
-                  const SizedBox(width: 8),
-                  Container(
-                    key: ValueKey('group-badge-${event.groupId}'),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: CalendarAccentColors.forGroup(
-                        event.groupId,
-                      ).withAlpha(24),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      event.groupName,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: CalendarAccentColors.forGroup(event.groupId),
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
                 if (onEditSchedule != null || onDeleteSchedule != null)
                   PopupMenuButton<String>(
                     tooltip: 'Kelola jadwal',
@@ -523,6 +519,15 @@ class _CalendarEventCard extends StatelessWidget {
                 ],
               ],
             ),
+            if (showGroupName && event.groupName.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                'Grup: ${event.groupName}',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
             if (event.isCancelled || event.isRescheduled) ...[
               const SizedBox(height: 8),
               Row(
@@ -572,123 +577,127 @@ class _CalendarEventCard extends StatelessWidget {
 class _TaskCalendarCard extends StatelessWidget {
   const _TaskCalendarCard({
     required this.task,
-    required this.showGroupBadge,
+    required this.showGroupName,
     this.onEdit,
     this.onDelete,
+    this.onTap,
   });
 
   final GroupTask task;
-  final bool showGroupBadge;
+  final bool showGroupName;
   final Future<void> Function(String taskId)? onEdit;
   final Future<void> Function(String taskId)? onDelete;
+  final Future<void> Function(GroupTask task)? onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final deadline = task.deadline!;
     return Card(
-      color: theme.colorScheme.tertiaryContainer,
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              width: 4,
-              height: 68,
-              decoration: BoxDecoration(
-                color: theme.colorScheme.tertiary,
-                borderRadius: BorderRadius.circular(4),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Icon(Icons.assignment_outlined, color: theme.colorScheme.tertiary),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+      child: InkWell(
+        onTap: onTap == null ? null : () => onTap!(task),
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
                 children: [
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 7,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: theme.colorScheme.tertiary,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          'TUGAS',
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: theme.colorScheme.onTertiary,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          task.title,
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      if (task.isPrivate)
-                        Tooltip(
-                          message: 'Tugas pribadi',
-                          child: Icon(
-                            Icons.lock_outline,
-                            size: 18,
-                            color: theme.colorScheme.secondary,
-                          ),
-                        ),
-                      if (onEdit != null || onDelete != null)
-                        PopupMenuButton<String>(
-                          tooltip: 'Kelola tugas',
-                          onSelected: (value) {
-                            if (value == 'edit') onEdit?.call(task.id);
-                            if (value == 'delete') onDelete?.call(task.id);
-                          },
-                          itemBuilder: (context) => [
-                            if (onEdit != null)
-                              const PopupMenuItem(
-                                value: 'edit',
-                                child: Text('Ubah tugas'),
-                              ),
-                            if (onDelete != null)
-                              const PopupMenuItem(
-                                value: 'delete',
-                                child: Text('Hapus tugas'),
-                              ),
-                          ],
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Deadline ${DateFormat('HH:mm').format(deadline)}',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onTertiaryContainer,
-                      fontWeight: FontWeight.w600,
+                  Container(
+                    width: 4,
+                    height: 22,
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.tertiary,
+                      borderRadius: BorderRadius.circular(4),
                     ),
                   ),
-                  if (showGroupBadge && task.groupName.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 5),
-                      child: Text(
-                        task.groupName,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: theme.colorScheme.onTertiaryContainer,
-                        ),
+                  const SizedBox(width: 8),
+                  Icon(
+                    Icons.assignment_outlined,
+                    color: theme.colorScheme.tertiary,
+                    size: 20,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      task.title,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
                       ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  if (task.isPrivate)
+                    Tooltip(
+                      message: 'Tugas pribadi',
+                      child: Icon(
+                        Icons.lock_outline,
+                        size: 18,
+                        color: theme.colorScheme.secondary,
+                      ),
+                    ),
+                  if (onEdit != null || onDelete != null)
+                    PopupMenuButton<String>(
+                      tooltip: 'Kelola tugas',
+                      onSelected: (value) {
+                        if (value == 'edit') onEdit?.call(task.id);
+                        if (value == 'delete') onDelete?.call(task.id);
+                      },
+                      itemBuilder: (context) => [
+                        if (onEdit != null)
+                          const PopupMenuItem(
+                            value: 'edit',
+                            child: Text('Ubah tugas'),
+                          ),
+                        if (onDelete != null)
+                          const PopupMenuItem(
+                            value: 'delete',
+                            child: Text('Hapus tugas'),
+                          ),
+                      ],
                     ),
                 ],
               ),
-            ),
-          ],
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Icon(
+                    Icons.event_available_outlined,
+                    size: 16,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Deadline ${DateFormat('HH:mm').format(deadline)}',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  if (showGroupName && task.groupName.isNotEmpty) ...[
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        task.groupName,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              if (task.description?.isNotEmpty == true) ...[
+                const SizedBox(height: 6),
+                Text(
+                  task.description!,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ],
+          ),
         ),
       ),
     );

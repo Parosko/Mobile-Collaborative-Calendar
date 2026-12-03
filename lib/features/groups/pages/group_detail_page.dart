@@ -6,6 +6,7 @@ import '../../../core/widgets/confirm_dialog.dart';
 import '../../../core/widgets/feature_placeholder_view.dart';
 import '../../calendar/widgets/schedule_form_dialog.dart';
 import '../../calendar/widgets/schedule_calendar_view.dart';
+import '../../tasks/models/group_task.dart';
 import '../../tasks/services/task_service.dart';
 import '../../tasks/widgets/task_form_dialog.dart';
 import '../../tasks/widgets/task_list_view.dart';
@@ -20,9 +21,14 @@ import '../widgets/group_form_dialog.dart';
 
 // Halaman grup kecil: struktur sama seperti folder, tapi scope khusus 1 grup
 class GroupDetailPage extends StatefulWidget {
-  const GroupDetailPage({super.key, required this.group});
+  const GroupDetailPage({
+    super.key,
+    required this.group,
+    this.initialTabIndex = 0,
+  });
 
   final StudyGroup group;
+  final int initialTabIndex;
 
   @override
   State<GroupDetailPage> createState() => _GroupDetailPageState();
@@ -53,6 +59,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
   void initState() {
     super.initState();
     _group = widget.group;
+    _currentTabIndex = widget.initialTabIndex;
     _loadAll();
   }
 
@@ -590,6 +597,12 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
     ).showSnackBar(SnackBar(content: Text(message)));
   }
 
+  Future<void> _openTaskFromCalendar(GroupTask task) async {
+    if (_currentTabIndex != 1) {
+      setState(() => _currentTabIndex = 1);
+    }
+  }
+
   Widget _buildBody() {
     switch (_currentTabIndex) {
       case 0:
@@ -600,13 +613,14 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
           isLoading: _isLoading,
           statusMessage: _statusMessage,
           showGroupFilter: false,
-          showGroupBadge: false,
+          showGroupName: false,
           onRefresh: _loadAll,
           onEditSchedule: _editSchedule,
           onDeleteSchedule: _deleteSchedule,
           tasks: _calendarData.tasks,
           onEditTask: _editTask,
           onDeleteTask: _deleteTask,
+          onTapTask: _openTaskFromCalendar,
           emptyStateText: 'Belum ada jadwal di grup ini.',
         );
       case 1:
@@ -615,7 +629,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
           isLoading: _isLoading,
           statusMessage: _statusMessage,
           onRefresh: _loadAll,
-          showGroupBadge: false,
+          showGroupName: false,
           onEditTask: _editTask,
           onDeleteTask: _deleteTask,
           onProgressChanged: _updateTaskProgress,
