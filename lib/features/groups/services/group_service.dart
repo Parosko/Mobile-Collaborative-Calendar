@@ -5,8 +5,10 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/database/cache_schema.dart';
 import '../../../core/database/local_database.dart';
 import '../../../core/database/supabase_service.dart';
+import '../../calendar/models/calendar_event.dart';
 import '../../calendar/models/group_schedule.dart';
 import '../../calendar/models/schedule_change.dart';
+import '../../calendar/models/schedule_revision.dart';
 import '../../tasks/models/group_task.dart';
 import '../../tasks/services/task_service.dart';
 import '../models/group_invite.dart';
@@ -18,11 +20,13 @@ class GroupCalendarData {
     required this.schedules,
     required this.changes,
     this.tasks = const [],
+    this.revisions = const [],
   });
 
   final List<GroupSchedule> schedules;
   final List<ScheduleChange> changes;
   final List<GroupTask> tasks;
+  final List<ScheduleRevision> revisions;
 }
 
 class GroupJoinException implements Exception {
@@ -318,11 +322,20 @@ class GroupService {
     final changes = changeRows
         .map((row) => ScheduleChange.fromMap(Map<String, dynamic>.from(row)))
         .toList();
+    final revisionRows = await LocalDatabase.instance.queryRows(
+      CacheSchema.tableScheduleRevisions,
+      where: 'schedule_id IN ($placeholders)',
+      whereArgs: scheduleIds,
+    );
+    final revisions = revisionRows
+        .map((row) => ScheduleRevision.fromMap(Map<String, dynamic>.from(row)))
+        .toList();
 
     return GroupCalendarData(
       schedules: schedules,
       changes: changes,
       tasks: tasks,
+      revisions: revisions,
     );
   }
 
@@ -361,6 +374,8 @@ class GroupService {
           .select(
             'id, schedule_id, original_date, change_type, new_date, '
             'new_start_time, new_end_time, new_location, note, created_by, '
+            'new_title, new_description, '
+            'is_private, '
             'created_at, updated_at, version',
           )
           .inFilter('schedule_id', scheduleIds),
@@ -368,10 +383,19 @@ class GroupService {
     await _upsertCache(CacheSchema.tableScheduleChanges, changeRows);
 
     final changes = changeRows.map(ScheduleChange.fromMap).toList();
+    final revisionRows = List<Map<String, dynamic>>.from(
+      await _client
+          .from(CacheSchema.tableScheduleRevisions)
+          .select()
+          .inFilter('schedule_id', scheduleIds),
+    );
+    await _upsertCache(CacheSchema.tableScheduleRevisions, revisionRows);
+    final revisions = revisionRows.map(ScheduleRevision.fromMap).toList();
     return GroupCalendarData(
       schedules: schedules,
       changes: changes,
       tasks: tasks,
+      revisions: revisions,
     );
   }
 
@@ -448,6 +472,92 @@ class GroupService {
     return GroupSchedule.fromMap(row, groupName: group.name);
   }
 
+  Future<ScheduleRevision> saveScheduleRevision({
+    required GroupSchedule schedule,
+    required DateTime effectiveFrom,
+    required String title,
+    required List<ScheduleDayTime> dayTimes,
+    required bool isRecurring,
+    required bool isPrivate,
+    required String? description,
+    required String? location,
+    required DateTime? endsOn,
+  }) async {
+    final userId = _requireUserId();
+    final values = _buildScheduleValues(
+      title: title,
+      dayTimes: dayTimes,
+      isRecurring: isRecurring,
+      startsOn: effectiveFrom,
+      isPrivate: isPrivate,
+      description: description,
+      location: location,
+      endsOn: endsOn,
+    );
+    final row = await _client
+        .from(CacheSchema.tableScheduleRevisions)
+        .upsert({
+          'schedule_id': schedule.id,
+          'effective_from': _formatDateOnly(effectiveFrom),
+          'title': values['title'],
+          'description': values['description'],
+          'location': values['location'],
+          'days_of_week': values['days_of_week'],
+          'day_times': values['day_times'],
+          'is_recurring': values['is_recurring'],
+          'start_time': values['start_time'],
+          'end_time': values['end_time'],
+          'ends_on': values['ends_on'],
+          'is_private': values['is_private'],
+          'created_by': userId,
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        }, onConflict: 'schedule_id,effective_from')
+        .select()
+        .single();
+    await _upsertCache(CacheSchema.tableScheduleRevisions, [row]);
+    return ScheduleRevision.fromMap(row);
+  }
+
+  Future<ScheduleChange> saveScheduleOccurrenceChange({
+    required GroupSchedule schedule,
+    required CalendarEvent event,
+    required String title,
+    required String description,
+    required String location,
+    required DateTime newDate,
+    required String startTime,
+    required String endTime,
+  }) async {
+    final userId = _requireUserId();
+    final originalDate = event.originalDate ?? event.date;
+    final row = await _client
+        .from(CacheSchema.tableScheduleChanges)
+        .upsert({
+          'schedule_id': schedule.id,
+          'original_date': _formatDateOnly(originalDate),
+          'change_type': 'rescheduled',
+          'new_date': _formatDateOnly(newDate),
+          'new_start_time': _normalizeScheduleTime(startTime),
+          'new_end_time': _normalizeScheduleTime(endTime),
+          'new_location': location.trim(),
+          'new_title': title.trim(),
+          'new_description': description.trim(),
+          'is_private': event.isPrivate,
+          'note': null,
+          'created_by': userId,
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        }, onConflict: 'schedule_id,original_date')
+        .select(
+          'id, schedule_id, original_date, change_type, new_date, '
+          'new_start_time, new_end_time, new_location, new_title, '
+          'new_description, is_private, note, created_by, created_at, '
+          'updated_at, version',
+        )
+        .single();
+    await _upsertCache(CacheSchema.tableScheduleChanges, [row]);
+    return ScheduleChange.fromMap(row);
+  }
+
   Future<void> deleteGroupSchedule({
     required String groupId,
     required String scheduleId,
@@ -465,6 +575,11 @@ class GroupService {
       await db.transaction((txn) async {
         await txn.delete(
           CacheSchema.tableScheduleChanges,
+          where: 'schedule_id = ?',
+          whereArgs: [scheduleId],
+        );
+        await txn.delete(
+          CacheSchema.tableScheduleRevisions,
           where: 'schedule_id = ?',
           whereArgs: [scheduleId],
         );

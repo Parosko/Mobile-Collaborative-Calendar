@@ -56,6 +56,9 @@ class GroupActivityLog {
             'is_recurring': 'Pengulangan',
             'starts_on': 'Mulai',
             'ends_on': 'Selesai',
+            'new_date': 'Tanggal pertemuan',
+            'start_time': 'Jam mulai',
+            'end_time': 'Jam selesai',
           }
         : const {
             'title': 'Nama',

@@ -5,6 +5,11 @@ import '../../../core/database/supabase_service.dart';
 import '../../../core/widgets/app_bottom_navigation_bar.dart';
 import '../../../core/widgets/confirm_dialog.dart';
 import '../../../core/widgets/feature_placeholder_view.dart';
+import '../../attendance/services/attendance_reminder_service.dart';
+import '../../calendar/models/calendar_event.dart';
+import '../../calendar/models/group_schedule.dart';
+import '../../calendar/widgets/schedule_edit_scope_dialog.dart';
+import '../../calendar/widgets/schedule_occurrence_form_dialog.dart';
 import '../../calendar/widgets/schedule_form_dialog.dart';
 import '../../calendar/widgets/schedule_calendar_view.dart';
 import '../../tasks/models/group_task.dart';
@@ -266,6 +271,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
           schedules: [..._calendarData.schedules, schedule],
           changes: _calendarData.changes,
           tasks: _calendarData.tasks,
+          revisions: _calendarData.revisions,
         );
         _isSubmitting = false;
       });
@@ -277,54 +283,179 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
     }
   }
 
-  Future<void> _editSchedule(String scheduleId) async {
+  Future<void> _editSchedule(CalendarEvent event) async {
+    final scheduleId = event.scheduleId;
     final schedule = _calendarData.schedules
         .where((item) => item.id == scheduleId)
         .firstOrNull;
     if (schedule == null) return;
 
+    final effectiveSchedule = _effectiveScheduleForEvent(schedule, event);
+    final scope = effectiveSchedule.isRecurring
+        ? await ScheduleEditScopeDialog.show(context)
+        : ScheduleEditScope.occurrence;
+    if (scope == null || !mounted) return;
+
+    if (scope == ScheduleEditScope.occurrence) {
+      final result = await ScheduleOccurrenceFormDialog.show(
+        context,
+        event: event,
+      );
+      if (result == null || !mounted) return;
+
+      setState(() => _isSubmitting = true);
+      try {
+        final change = await GroupService.instance.saveScheduleOccurrenceChange(
+          schedule: schedule,
+          event: event,
+          title: result.title,
+          description: result.description,
+          location: result.location,
+          newDate: result.date,
+          startTime: result.startTime,
+          endTime: result.endTime,
+        );
+        if (!mounted) return;
+        final originalDate = event.originalDate ?? event.date;
+        setState(() {
+          _calendarData = GroupCalendarData(
+            schedules: _calendarData.schedules,
+            changes: [
+              for (final item in _calendarData.changes)
+                if (item.scheduleId != scheduleId ||
+                    item.originalDate != originalDate)
+                  item,
+              change,
+            ],
+            tasks: _calendarData.tasks,
+            revisions: _calendarData.revisions,
+          );
+          _isSubmitting = false;
+        });
+        _showSnack('Pertemuan berhasil diperbarui.');
+        _refreshUnreadActivity();
+        await _syncAttendanceReminders();
+      } catch (e) {
+        if (!mounted) return;
+        setState(() => _isSubmitting = false);
+        _showSnack('Gagal memperbarui pertemuan: $e');
+      }
+      return;
+    }
+
     final result = await ScheduleFormDialog.show(
       context,
-      initialSchedule: schedule,
+      initialSchedule: effectiveSchedule,
       canChangePrivacy:
           schedule.createdBy ==
           (SupabaseService.isInitialized
               ? SupabaseService.client.auth.currentUser?.id
               : null),
+      lockStartDate: true,
     );
     if (result == null || !mounted) return;
 
     setState(() => _isSubmitting = true);
     try {
-      final updated = await GroupService.instance.updateGroupSchedule(
-        group: _group,
+      final effectiveFrom = event.originalDate ?? event.date;
+      final revision = await GroupService.instance.saveScheduleRevision(
         schedule: schedule,
+        effectiveFrom: effectiveFrom,
         title: result.title,
         description: result.description,
         location: result.location,
         dayTimes: result.dayTimes,
         isRecurring: result.isRecurring,
         isPrivate: result.isPrivate,
-        startsOn: result.startsOn,
         endsOn: result.endsOn,
       );
       if (!mounted) return;
       setState(() {
         _calendarData = GroupCalendarData(
-          schedules: [
-            for (final item in _calendarData.schedules)
-              if (item.id == scheduleId) updated else item,
-          ],
+          schedules: _calendarData.schedules,
           changes: _calendarData.changes,
           tasks: _calendarData.tasks,
+          revisions: [
+            for (final item in _calendarData.revisions)
+              if (item.scheduleId != scheduleId ||
+                  item.effectiveFrom != effectiveFrom)
+                item,
+            revision,
+          ],
         );
         _isSubmitting = false;
       });
-      _showSnack('Jadwal berhasil diperbarui.');
+      _showSnack('Jadwal diperbarui mulai pertemuan ini.');
+      _refreshUnreadActivity();
+      await _syncAttendanceReminders();
     } catch (e) {
       if (!mounted) return;
       setState(() => _isSubmitting = false);
       _showSnack('Gagal memperbarui jadwal: $e');
+    }
+  }
+
+  GroupSchedule _effectiveScheduleForEvent(
+    GroupSchedule schedule,
+    CalendarEvent event,
+  ) {
+    final effectiveFrom = event.originalDate ?? event.date;
+    final dateOnly = DateTime(
+      effectiveFrom.year,
+      effectiveFrom.month,
+      effectiveFrom.day,
+    );
+    final activeRevisions =
+        _calendarData.revisions
+            .where(
+              (revision) =>
+                  revision.scheduleId == schedule.id &&
+                  !DateTime(
+                    revision.effectiveFrom.year,
+                    revision.effectiveFrom.month,
+                    revision.effectiveFrom.day,
+                  ).isAfter(dateOnly),
+            )
+            .toList()
+          ..sort((a, b) => a.effectiveFrom.compareTo(b.effectiveFrom));
+    final revision = activeRevisions.isEmpty ? null : activeRevisions.last;
+    final daysOfWeek = revision?.daysOfWeek ?? schedule.effectiveDaysOfWeek;
+    final dayTimes = revision?.dayTimes ?? schedule.dayTimes;
+    final fallbackTime =
+        revision?.timeForDay(daysOfWeek.first) ??
+        schedule.timeForDay(daysOfWeek.first);
+
+    return GroupSchedule(
+      id: schedule.id,
+      groupId: schedule.groupId,
+      groupName: schedule.groupName,
+      createdBy: schedule.createdBy,
+      title: revision?.title ?? schedule.title,
+      description: revision?.description ?? schedule.description,
+      location: revision?.location ?? schedule.location,
+      dayOfWeek: daysOfWeek.first,
+      daysOfWeek: daysOfWeek,
+      isRecurring: revision?.isRecurring ?? schedule.isRecurring,
+      isPrivate: schedule.isPrivate || (revision?.isPrivate ?? false),
+      dayTimes: dayTimes,
+      startTime: revision?.startTime ?? fallbackTime.startTime,
+      endTime: revision?.endTime ?? fallbackTime.endTime,
+      startsOn: dateOnly,
+      endsOn: revision?.endsOn ?? schedule.endsOn,
+      version: schedule.version,
+    );
+  }
+
+  Future<void> _syncAttendanceReminders() async {
+    try {
+      await AttendanceReminderService.instance.syncForCurrentUser();
+    } catch (error) {
+      if (mounted) {
+        _showSnack(
+          'Perubahan tersimpan, tetapi pengingat kehadiran gagal diperbarui: '
+          '$error',
+        );
+      }
     }
   }
 
@@ -358,6 +489,9 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
               .where((change) => change.scheduleId != scheduleId)
               .toList(),
           tasks: _calendarData.tasks,
+          revisions: _calendarData.revisions
+              .where((revision) => revision.scheduleId != scheduleId)
+              .toList(),
         );
         _isSubmitting = false;
       });
@@ -390,6 +524,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
           schedules: _calendarData.schedules,
           changes: _calendarData.changes,
           tasks: [..._calendarData.tasks, task],
+          revisions: _calendarData.revisions,
         );
         _isSubmitting = false;
       });
@@ -435,6 +570,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
             for (final item in _calendarData.tasks)
               if (item.id == taskId) updated else item,
           ],
+          revisions: _calendarData.revisions,
         );
         _isSubmitting = false;
       });
@@ -469,6 +605,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
           tasks: _calendarData.tasks
               .where((item) => item.id != taskId)
               .toList(),
+          revisions: _calendarData.revisions,
         );
         _isSubmitting = false;
       });
@@ -495,6 +632,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
               else
                 task,
           ],
+          revisions: _calendarData.revisions,
         );
       });
     } catch (e) {

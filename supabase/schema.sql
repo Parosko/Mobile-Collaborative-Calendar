@@ -96,6 +96,9 @@ CREATE TABLE public.schedule_changes (
   new_start_time time without time zone,
   new_end_time time without time zone,
   new_location text,
+  new_title text,
+  new_description text,
+  is_private boolean NOT NULL DEFAULT false,
   note text,
   created_by uuid NOT NULL,
   created_at timestamp with time zone NOT NULL DEFAULT now(),
@@ -104,6 +107,34 @@ CREATE TABLE public.schedule_changes (
   CONSTRAINT schedule_changes_pkey PRIMARY KEY (id),
   CONSTRAINT schedule_changes_schedule_id_fkey FOREIGN KEY (schedule_id) REFERENCES public.schedules(id) ON DELETE CASCADE,
   CONSTRAINT schedule_changes_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id)
+);
+CREATE UNIQUE INDEX schedule_changes_schedule_original_uidx
+  ON public.schedule_changes (schedule_id, original_date);
+CREATE TABLE public.schedule_revisions (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  schedule_id uuid NOT NULL,
+  effective_from date NOT NULL,
+  title text NOT NULL,
+  description text,
+  location text,
+  days_of_week smallint[] NOT NULL DEFAULT '{}'::smallint[],
+  day_times jsonb NOT NULL DEFAULT '[]'::jsonb,
+  is_recurring boolean NOT NULL DEFAULT true,
+  start_time time without time zone NOT NULL,
+  end_time time without time zone NOT NULL,
+  ends_on date,
+  is_private boolean NOT NULL DEFAULT false,
+  created_by uuid NOT NULL,
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  updated_at timestamp with time zone NOT NULL DEFAULT now(),
+  version bigint NOT NULL DEFAULT 1,
+  CONSTRAINT schedule_revisions_pkey PRIMARY KEY (id),
+  CONSTRAINT schedule_revisions_schedule_id_fkey
+    FOREIGN KEY (schedule_id) REFERENCES public.schedules(id) ON DELETE CASCADE,
+  CONSTRAINT schedule_revisions_created_by_fkey
+    FOREIGN KEY (created_by) REFERENCES auth.users(id),
+  CONSTRAINT schedule_revisions_schedule_effective_uidx
+    UNIQUE (schedule_id, effective_from)
 );
 CREATE TABLE public.tasks (
   id uuid NOT NULL DEFAULT gen_random_uuid(),

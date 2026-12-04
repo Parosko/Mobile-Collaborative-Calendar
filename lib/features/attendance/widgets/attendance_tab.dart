@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import '../../calendar/models/calendar_event.dart';
 import '../../calendar/models/group_schedule.dart';
 import '../../calendar/models/schedule_change.dart';
+import '../../calendar/models/schedule_revision.dart';
 import '../../calendar/utils/schedule_resolver.dart';
 import '../models/attendance_models.dart';
 import '../services/attendance_reminder_service.dart';
@@ -17,12 +18,14 @@ class AttendanceTab extends StatefulWidget {
     super.key,
     required this.schedules,
     required this.changes,
+    this.revisions = const [],
     required this.isLoading,
     required this.onRefresh,
   });
 
   final List<GroupSchedule> schedules;
   final List<ScheduleChange> changes;
+  final List<ScheduleRevision> revisions;
   final bool isLoading;
   final Future<void> Function() onRefresh;
 
@@ -49,7 +52,8 @@ class _AttendanceTabState extends State<AttendanceTab> {
   void didUpdateWidget(covariant AttendanceTab oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.schedules, widget.schedules) ||
-        !identical(oldWidget.changes, widget.changes)) {
+        !identical(oldWidget.changes, widget.changes) ||
+        !identical(oldWidget.revisions, widget.revisions)) {
       _resolvedOccurrences = null;
     }
     if (_selectedGroupId != null &&
@@ -300,6 +304,7 @@ class _AttendanceTabState extends State<AttendanceTab> {
     final resolved = ScheduleResolver.resolveForRange(
       schedules: widget.schedules,
       changes: widget.changes,
+      revisions: widget.revisions,
       rangeStart: starts.first,
       rangeEnd: end,
     );

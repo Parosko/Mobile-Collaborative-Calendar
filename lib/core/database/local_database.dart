@@ -94,6 +94,35 @@ class LocalDatabase {
             'ON ${CacheSchema.tableAttendance} (course_setting_id, class_date)',
           );
         }
+        if (oldVersion < 7) {
+          if (oldVersion >= 2) {
+            await db.execute(
+              'ALTER TABLE ${CacheSchema.tableScheduleChanges} '
+              'ADD COLUMN new_title TEXT',
+            );
+            await db.execute(
+              'ALTER TABLE ${CacheSchema.tableScheduleChanges} '
+              'ADD COLUMN new_description TEXT',
+            );
+          }
+          await db.execute(
+            CacheSchema.domainTableStatements.firstWhere(
+              (statement) => statement.contains(
+                'CREATE TABLE IF NOT EXISTS ${CacheSchema.tableScheduleRevisions}',
+              ),
+            ),
+          );
+          await db.execute(
+            'CREATE INDEX IF NOT EXISTS idx_schedule_revisions_schedule '
+            'ON ${CacheSchema.tableScheduleRevisions} (schedule_id, effective_from)',
+          );
+        }
+        if (oldVersion < 8 && oldVersion >= 2) {
+          await db.execute(
+            'ALTER TABLE ${CacheSchema.tableScheduleChanges} '
+            'ADD COLUMN is_private INTEGER NOT NULL DEFAULT 0',
+          );
+        }
       },
     );
   }

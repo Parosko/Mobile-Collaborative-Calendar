@@ -17,6 +17,7 @@ class CalendarEvent {
     this.isRescheduled = false,
     this.note,
     this.task,
+    this.originalDate,
   });
 
   final String scheduleId;
@@ -33,6 +34,7 @@ class CalendarEvent {
   final bool isRescheduled;
   final String? note;
   final GroupTask? task;
+  final DateTime? originalDate;
 
   bool get isTask => task != null;
 }

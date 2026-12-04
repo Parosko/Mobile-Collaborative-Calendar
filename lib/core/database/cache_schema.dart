@@ -16,13 +16,13 @@ class CacheSchema {
   CacheSchema._();
 
   static const String databaseName = 'kalender_akademis_cache.db';
-  static const int databaseVersion = 6;
+  static const int databaseVersion = 8;
 
   // Tabel infrastruktur cache
   static const String tableCacheMeta = 'cache_meta';
   static const String tableCacheEntries = 'cache_entries';
 
-  // 13 tabel domain (mirror dari Supabase public.*)
+  // 14 tabel domain (mirror dari Supabase public.*)
   static const String tableProfiles = 'profiles';
   static const String tableSemesterFolders = 'semester_folders';
   static const String tableGroups = 'groups';
@@ -31,6 +31,7 @@ class CacheSchema {
   static const String tableGroupInvites = 'group_invites';
   static const String tableSchedules = 'schedules';
   static const String tableScheduleChanges = 'schedule_changes';
+  static const String tableScheduleRevisions = 'schedule_revisions';
   static const String tableTasks = 'tasks';
   static const String tableTaskProgress = 'task_progress';
   static const String tableCourseSettings = 'course_settings';
@@ -147,7 +148,31 @@ class CacheSchema {
       new_start_time TEXT,
       new_end_time TEXT,
       new_location TEXT,
+      new_title TEXT,
+      new_description TEXT,
+      is_private INTEGER NOT NULL DEFAULT 0,
       note TEXT,
+      created_by TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      version INTEGER NOT NULL DEFAULT 1
+    )
+    ''',
+    '''
+    CREATE TABLE IF NOT EXISTS $tableScheduleRevisions (
+      id TEXT PRIMARY KEY,
+      schedule_id TEXT NOT NULL,
+      effective_from TEXT NOT NULL,
+      title TEXT NOT NULL,
+      description TEXT,
+      location TEXT,
+      days_of_week TEXT NOT NULL DEFAULT '[]',
+      day_times TEXT NOT NULL DEFAULT '[]',
+      is_recurring INTEGER NOT NULL DEFAULT 1,
+      start_time TEXT NOT NULL,
+      end_time TEXT NOT NULL,
+      ends_on TEXT,
+      is_private INTEGER NOT NULL DEFAULT 0,
       created_by TEXT NOT NULL,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
@@ -227,6 +252,7 @@ class CacheSchema {
     'CREATE INDEX IF NOT EXISTS idx_group_invites_group ON $tableGroupInvites (group_id)',
     'CREATE INDEX IF NOT EXISTS idx_schedules_group_day ON $tableSchedules (group_id, day_of_week)',
     'CREATE INDEX IF NOT EXISTS idx_schedule_changes_schedule ON $tableScheduleChanges (schedule_id, original_date)',
+    'CREATE INDEX IF NOT EXISTS idx_schedule_revisions_schedule ON $tableScheduleRevisions (schedule_id, effective_from)',
     'CREATE INDEX IF NOT EXISTS idx_tasks_group_deadline ON $tableTasks (group_id, deadline)',
     'CREATE INDEX IF NOT EXISTS idx_task_progress_user_task ON $tableTaskProgress (user_id, task_id)',
     'CREATE INDEX IF NOT EXISTS idx_course_settings_user ON $tableCourseSettings (user_id)',

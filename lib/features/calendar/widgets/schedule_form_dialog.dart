@@ -36,21 +36,25 @@ class ScheduleFormDialog extends StatefulWidget {
     super.key,
     this.initialSchedule,
     this.canChangePrivacy = true,
+    this.lockStartDate = false,
   });
 
   final GroupSchedule? initialSchedule;
   final bool canChangePrivacy;
+  final bool lockStartDate;
 
   static Future<ScheduleFormResult?> show(
     BuildContext context, {
     GroupSchedule? initialSchedule,
     bool canChangePrivacy = true,
+    bool lockStartDate = false,
   }) {
     return showDialog<ScheduleFormResult>(
       context: context,
       builder: (_) => ScheduleFormDialog(
         initialSchedule: initialSchedule,
         canChangePrivacy: canChangePrivacy,
+        lockStartDate: lockStartDate,
       ),
     );
   }
@@ -379,7 +383,9 @@ class _ScheduleFormDialogState extends State<ScheduleFormDialog> {
                 leading: const Icon(Icons.event_outlined),
                 title: Text(_isRecurring ? 'Mulai berlaku' : 'Tanggal jadwal'),
                 subtitle: Text(_formatDate(_startsOn)),
-                onTap: () => _selectDate(isStart: true),
+                onTap: widget.lockStartDate
+                    ? null
+                    : () => _selectDate(isStart: true),
               ),
               if (_isRecurring) ...[
                 SwitchListTile(

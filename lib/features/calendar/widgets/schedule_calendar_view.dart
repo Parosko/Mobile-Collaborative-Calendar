@@ -9,6 +9,7 @@ import '../../../core/theme/app_colors.dart';
 import '../models/calendar_event.dart';
 import '../models/group_schedule.dart';
 import '../models/schedule_change.dart';
+import '../models/schedule_revision.dart';
 import '../services/folder_calendar_service.dart';
 import '../utils/calendar_accent_colors.dart';
 import '../utils/schedule_resolver.dart';
@@ -21,6 +22,7 @@ class ScheduleCalendarView extends StatefulWidget {
     required this.groups,
     required this.schedules,
     required this.changes,
+    this.revisions = const [],
     this.tasks = const [],
     required this.onRefresh,
     this.isLoading = false,
@@ -38,6 +40,7 @@ class ScheduleCalendarView extends StatefulWidget {
   final List<JoinedGroupSummary> groups;
   final List<GroupSchedule> schedules;
   final List<ScheduleChange> changes;
+  final List<ScheduleRevision> revisions;
   final List<GroupTask> tasks;
   final Future<void> Function() onRefresh;
   final bool isLoading;
@@ -45,7 +48,7 @@ class ScheduleCalendarView extends StatefulWidget {
   final bool showGroupFilter;
   final bool showGroupName;
   final String emptyStateText;
-  final Future<void> Function(String scheduleId)? onEditSchedule;
+  final Future<void> Function(CalendarEvent event)? onEditSchedule;
   final Future<void> Function(String scheduleId)? onDeleteSchedule;
   final Future<void> Function(String taskId)? onEditTask;
   final Future<void> Function(String taskId)? onDeleteTask;
@@ -78,6 +81,7 @@ class _ScheduleCalendarViewState extends State<ScheduleCalendarView> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.schedules != widget.schedules ||
         oldWidget.changes != widget.changes ||
+        oldWidget.revisions != widget.revisions ||
         oldWidget.tasks != widget.tasks ||
         oldWidget.groups != widget.groups) {
       if (_selectedGroupId != null &&
@@ -107,6 +111,7 @@ class _ScheduleCalendarViewState extends State<ScheduleCalendarView> {
     _eventsByDay = ScheduleResolver.resolveForRange(
       schedules: filteredSchedules,
       changes: widget.changes,
+      revisions: widget.revisions,
       rangeStart: rangeStart,
       rangeEnd: rangeEnd,
     );
@@ -397,7 +402,7 @@ class _CalendarEventCard extends StatelessWidget {
 
   final CalendarEvent event;
   final bool showGroupName;
-  final Future<void> Function(String scheduleId)? onEditSchedule;
+  final Future<void> Function(CalendarEvent event)? onEditSchedule;
   final Future<void> Function(String scheduleId)? onDeleteSchedule;
   final Future<void> Function(String taskId)? onEditTask;
   final Future<void> Function(String taskId)? onDeleteTask;
@@ -466,7 +471,7 @@ class _CalendarEventCard extends StatelessWidget {
                     tooltip: 'Kelola jadwal',
                     onSelected: (value) {
                       if (value == 'edit') {
-                        onEditSchedule?.call(event.scheduleId);
+                        onEditSchedule?.call(event);
                       }
                       if (value == 'delete') {
                         onDeleteSchedule?.call(event.scheduleId);

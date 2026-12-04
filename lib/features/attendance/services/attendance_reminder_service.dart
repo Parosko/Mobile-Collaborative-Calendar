@@ -7,6 +7,7 @@ import '../../../core/database/cache_schema.dart';
 import '../../../core/database/supabase_service.dart';
 import '../../calendar/models/group_schedule.dart';
 import '../../calendar/models/schedule_change.dart';
+import '../../calendar/models/schedule_revision.dart';
 import '../../calendar/utils/schedule_resolver.dart';
 
 class AttendanceReminderService {
@@ -115,11 +116,19 @@ class AttendanceReminderService {
           .from(CacheSchema.tableScheduleChanges)
           .select(
             'id, schedule_id, original_date, change_type, new_date, '
-            'new_start_time, new_end_time, new_location, note',
+            'new_start_time, new_end_time, new_location, new_title, '
+            'new_description, is_private, note, updated_at',
           )
           .inFilter('schedule_id', activeScheduleIds),
     );
     final changes = changeRows.map(ScheduleChange.fromMap).toList();
+    final revisionRows = List<Map<String, dynamic>>.from(
+      await _client
+          .from(CacheSchema.tableScheduleRevisions)
+          .select()
+          .inFilter('schedule_id', activeScheduleIds),
+    );
+    final revisions = revisionRows.map(ScheduleRevision.fromMap).toList();
 
     final now = DateTime.now();
     final today = ScheduleResolver.dateOnly(now);
@@ -142,6 +151,7 @@ class AttendanceReminderService {
     final resolved = ScheduleResolver.resolveForRange(
       schedules: schedules,
       changes: changes,
+      revisions: revisions,
       rangeStart: today,
       rangeEnd: through,
     );
@@ -210,10 +220,12 @@ class AttendanceReminderService {
   Future<bool> hasUnreadAttendanceReminders({
     required List<GroupSchedule> schedules,
     required List<ScheduleChange> changes,
+    List<ScheduleRevision> revisions = const [],
   }) async {
     final unreadScheduleIds = await fetchUnreadAttendanceReminderScheduleIds(
       schedules: schedules,
       changes: changes,
+      revisions: revisions,
     );
     return unreadScheduleIds.isNotEmpty;
   }
@@ -221,8 +233,13 @@ class AttendanceReminderService {
   Future<Set<String>> fetchUnreadAttendanceReminderScheduleIds({
     required List<GroupSchedule> schedules,
     required List<ScheduleChange> changes,
+    List<ScheduleRevision> revisions = const [],
   }) async {
-    final reminders = await _dueAttendanceReminders(schedules, changes);
+    final reminders = await _dueAttendanceReminders(
+      schedules,
+      changes,
+      revisions,
+    );
     return {
       for (final reminder in reminders)
         if (!reminder.isRead) reminder.scheduleId,
@@ -232,8 +249,13 @@ class AttendanceReminderService {
   Future<void> markDueAttendanceRemindersRead({
     required List<GroupSchedule> schedules,
     required List<ScheduleChange> changes,
+    List<ScheduleRevision> revisions = const [],
   }) async {
-    final reminders = await _dueAttendanceReminders(schedules, changes);
+    final reminders = await _dueAttendanceReminders(
+      schedules,
+      changes,
+      revisions,
+    );
     final unread = reminders.where((reminder) => !reminder.isRead).toList();
     if (unread.isEmpty) return;
 
@@ -257,6 +279,7 @@ class AttendanceReminderService {
   Future<List<_AttendanceReminder>> _dueAttendanceReminders(
     List<GroupSchedule> schedules,
     List<ScheduleChange> changes,
+    List<ScheduleRevision> revisions,
   ) async {
     if (schedules.isEmpty) return const [];
 
@@ -300,6 +323,11 @@ class AttendanceReminderService {
     final resolved = ScheduleResolver.resolveForRange(
       schedules: activeSchedules,
       changes: activeChanges,
+      revisions: revisions
+          .where(
+            (revision) => settingByScheduleId.containsKey(revision.scheduleId),
+          )
+          .toList(),
       rangeStart: earliestStart,
       rangeEnd: today,
     );

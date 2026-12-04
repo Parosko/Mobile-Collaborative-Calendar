@@ -14,6 +14,7 @@ import 'package:project_cc/features/auth/pages/register_page.dart';
 import 'package:project_cc/features/calendar/models/calendar_event.dart';
 import 'package:project_cc/features/calendar/models/group_schedule.dart';
 import 'package:project_cc/features/calendar/models/schedule_change.dart';
+import 'package:project_cc/features/calendar/models/schedule_revision.dart';
 import 'package:project_cc/features/calendar/utils/schedule_resolver.dart';
 import 'package:project_cc/features/calendar/widgets/schedule_calendar_view.dart';
 import 'package:project_cc/features/calendar/widgets/schedule_form_dialog.dart';
@@ -1010,6 +1011,186 @@ void main() {
     expect(resolved[DateTime(2026, 12, 21)]?.single.startTime, '08:00');
     expect(resolved[DateTime(2026, 12, 23)]?.single.title, 'Kuliah Mobile');
     expect(resolved[DateTime(2026, 12, 15)]?.length, 1);
+  });
+
+  test('ScheduleResolver keeps the old series before a future revision', () {
+    final schedule = GroupSchedule(
+      id: 'schedule',
+      groupId: 'group',
+      title: 'Jadwal lama',
+      dayOfWeek: 1,
+      daysOfWeek: [1, 4],
+      dayTimes: const [
+        ScheduleDayTime(dayOfWeek: 1, startTime: '08:00', endTime: '09:00'),
+        ScheduleDayTime(dayOfWeek: 4, startTime: '10:00', endTime: '11:00'),
+      ],
+      startTime: '08:00',
+      endTime: '09:00',
+      startsOn: DateTime(2026, 12, 1),
+    );
+    final revision = ScheduleRevision(
+      id: 'revision',
+      scheduleId: 'schedule',
+      effectiveFrom: DateTime(2026, 12, 14),
+      title: 'Jadwal baru',
+      daysOfWeek: [3],
+      isRecurring: true,
+      dayTimes: const [
+        ScheduleDayTime(dayOfWeek: 3, startTime: '13:00', endTime: '15:00'),
+      ],
+      startTime: '13:00',
+      endTime: '15:00',
+    );
+
+    final resolved = ScheduleResolver.resolveForRange(
+      schedules: [schedule],
+      changes: const [],
+      revisions: [revision],
+      rangeStart: DateTime(2026, 12, 1),
+      rangeEnd: DateTime(2026, 12, 31),
+    );
+
+    expect(resolved[DateTime(2026, 12, 7)]?.single.title, 'Jadwal lama');
+    expect(resolved[DateTime(2026, 12, 10)]?.single.title, 'Jadwal lama');
+    expect(resolved[DateTime(2026, 12, 14)], isNull);
+    expect(resolved[DateTime(2026, 12, 16)]?.single.title, 'Jadwal baru');
+    expect(resolved[DateTime(2026, 12, 16)]?.single.startTime, '13:00');
+    expect(resolved[DateTime(2026, 12, 16)]?.single.scheduleId, 'schedule');
+    expect(resolved[DateTime(2026, 12, 17)], isNull);
+  });
+
+  test('ScheduleRevision parses persisted recurrence overrides', () {
+    final revision = ScheduleRevision.fromMap({
+      'id': 'revision',
+      'schedule_id': 'schedule',
+      'effective_from': '2026-12-14',
+      'title': 'Jadwal baru',
+      'days_of_week': [3],
+      'day_times': [
+        {'day_of_week': 3, 'start_time': '13:00:00', 'end_time': '15:00:00'},
+      ],
+      'is_recurring': true,
+      'start_time': '13:00:00',
+      'end_time': '15:00:00',
+      'ends_on': null,
+      'is_private': false,
+    });
+
+    expect(revision.effectiveFrom, DateTime(2026, 12, 14));
+    expect(revision.daysOfWeek, [3]);
+    expect(revision.timeForDay(3).startTime, '13:00');
+    expect(revision.endsOn, isNull);
+  });
+
+  test('ScheduleResolver changes only the selected occurrence', () {
+    final schedule = GroupSchedule(
+      id: 'schedule',
+      groupId: 'group',
+      title: 'Jadwal rutin',
+      dayOfWeek: 1,
+      daysOfWeek: [1],
+      startTime: '08:00',
+      endTime: '10:00',
+      startsOn: DateTime(2026, 12, 1),
+    );
+    final change = ScheduleChange(
+      id: 'change',
+      scheduleId: 'schedule',
+      originalDate: DateTime(2026, 12, 7),
+      changeType: 'rescheduled',
+      newDate: DateTime(2026, 12, 9),
+      newStartTime: '13:00',
+      newEndTime: '15:00',
+      newTitle: 'Pertemuan pengganti',
+      newDescription: 'Ubah hanya kali ini',
+    );
+
+    final resolved = ScheduleResolver.resolveForRange(
+      schedules: [schedule],
+      changes: [change],
+      rangeStart: DateTime(2026, 12, 1),
+      rangeEnd: DateTime(2026, 12, 31),
+    );
+
+    expect(resolved[DateTime(2026, 12, 7)], isNull);
+    expect(
+      resolved[DateTime(2026, 12, 9)]?.single.title,
+      'Pertemuan pengganti',
+    );
+    expect(
+      resolved[DateTime(2026, 12, 9)]?.single.description,
+      'Ubah hanya kali ini',
+    );
+    expect(
+      resolved[DateTime(2026, 12, 9)]?.single.originalDate,
+      DateTime(2026, 12, 7),
+    );
+    expect(resolved[DateTime(2026, 12, 14)]?.single.title, 'Jadwal rutin');
+  });
+
+  test('latest occurrence edit takes precedence over a series revision', () {
+    final schedule = GroupSchedule(
+      id: 'schedule',
+      groupId: 'group',
+      title: 'Jadwal lama',
+      dayOfWeek: 1,
+      daysOfWeek: [1],
+      startTime: '08:00',
+      endTime: '10:00',
+      startsOn: DateTime(2026, 12, 1),
+    );
+    final revision = ScheduleRevision(
+      id: 'revision',
+      scheduleId: 'schedule',
+      effectiveFrom: DateTime(2026, 12, 7),
+      title: 'Jadwal baru',
+      daysOfWeek: [1],
+      isRecurring: true,
+      startTime: '10:00',
+      endTime: '12:00',
+      updatedAt: DateTime(2026, 12, 2),
+    );
+
+    final earlierChange = ScheduleChange(
+      id: 'older-change',
+      scheduleId: 'schedule',
+      originalDate: DateTime(2026, 12, 7),
+      changeType: 'rescheduled',
+      newDate: DateTime(2026, 12, 7),
+      newTitle: 'Perubahan lama',
+      updatedAt: DateTime(2026, 12, 1),
+    );
+    final latestChange = ScheduleChange(
+      id: 'latest-change',
+      scheduleId: 'schedule',
+      originalDate: DateTime(2026, 12, 7),
+      changeType: 'rescheduled',
+      newDate: DateTime(2026, 12, 7),
+      newTitle: 'Pertemuan ini saja',
+      updatedAt: DateTime(2026, 12, 3),
+    );
+
+    final oldResult = ScheduleResolver.resolveForRange(
+      schedules: [schedule],
+      changes: [earlierChange],
+      revisions: [revision],
+      rangeStart: DateTime(2026, 12, 7),
+      rangeEnd: DateTime(2026, 12, 14),
+    );
+    final latestResult = ScheduleResolver.resolveForRange(
+      schedules: [schedule],
+      changes: [latestChange],
+      revisions: [revision],
+      rangeStart: DateTime(2026, 12, 7),
+      rangeEnd: DateTime(2026, 12, 14),
+    );
+
+    expect(oldResult[DateTime(2026, 12, 7)]?.single.title, 'Jadwal baru');
+    expect(
+      latestResult[DateTime(2026, 12, 7)]?.single.title,
+      'Pertemuan ini saja',
+    );
+    expect(latestResult[DateTime(2026, 12, 14)]?.single.title, 'Jadwal baru');
   });
 
   testWidgets('FolderNameDialog submits and disposes cleanly', (

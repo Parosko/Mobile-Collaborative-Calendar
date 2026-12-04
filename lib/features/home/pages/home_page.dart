@@ -127,12 +127,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         for (final source in sourcesByFolder.values)
           for (final change in source.changes) change.id: change,
       }.values.toList();
+      final allRevisions = {
+        for (final source in sourcesByFolder.values)
+          for (final revision in source.revisions) revision.id: revision,
+      }.values.toList();
       final unreadResults = await Future.wait([
         GroupActivityService.instance.fetchUnreadGroupIds(allGroupIds),
         AttendanceReminderService.instance
             .fetchUnreadAttendanceReminderScheduleIds(
               schedules: allSchedules,
               changes: allChanges,
+              revisions: allRevisions,
             ),
       ]);
       final unreadGroupIds = unreadResults[0];

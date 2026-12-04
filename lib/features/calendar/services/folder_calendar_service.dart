@@ -5,6 +5,7 @@ import '../../../core/database/local_database.dart';
 import '../../../core/database/supabase_service.dart';
 import '../models/group_schedule.dart';
 import '../models/schedule_change.dart';
+import '../models/schedule_revision.dart';
 import '../../tasks/models/group_task.dart';
 import '../../tasks/services/task_service.dart';
 
@@ -21,12 +22,14 @@ class FolderCalendarData {
     required this.schedules,
     required this.changes,
     this.tasks = const [],
+    this.revisions = const [],
   });
 
   final List<JoinedGroupSummary> groups;
   final List<GroupSchedule> schedules;
   final List<ScheduleChange> changes;
   final List<GroupTask> tasks;
+  final List<ScheduleRevision> revisions;
 }
 
 // Ambil jadwal gabungan dari semua grup di dalam satu folder semester
@@ -125,11 +128,20 @@ class FolderCalendarService {
                 .from(CacheSchema.tableScheduleChanges)
                 .select(
                   'id, schedule_id, original_date, change_type, new_date, '
-                  'new_start_time, new_end_time, new_location, note, '
+                  'new_start_time, new_end_time, new_location, new_title, '
+                  'new_description, is_private, note, '
                   'created_by, created_at, updated_at, version',
                 )
                 .inFilter('schedule_id', scheduleIds),
           ).map(ScheduleChange.fromMap).toList();
+    final revisions = scheduleIds.isEmpty
+        ? const <ScheduleRevision>[]
+        : List<Map<String, dynamic>>.from(
+            await _client
+                .from(CacheSchema.tableScheduleRevisions)
+                .select()
+                .inFilter('schedule_id', scheduleIds),
+          ).map(ScheduleRevision.fromMap).toList();
 
     return {
       for (final folderId in folderIds)
@@ -138,6 +150,7 @@ class FolderCalendarService {
           groupNameById,
           schedules,
           changes,
+          revisions,
         ),
     };
   }
@@ -147,6 +160,7 @@ class FolderCalendarService {
     Map<String, String> groupNameById,
     List<GroupSchedule> schedules,
     List<ScheduleChange> changes,
+    List<ScheduleRevision> revisions,
   ) {
     final folderSchedules = schedules
         .where((schedule) => groupIds.contains(schedule.groupId))
@@ -165,6 +179,9 @@ class FolderCalendarService {
       schedules: folderSchedules,
       changes: changes
           .where((change) => folderScheduleIds.contains(change.scheduleId))
+          .toList(),
+      revisions: revisions
+          .where((revision) => folderScheduleIds.contains(revision.scheduleId))
           .toList(),
     );
   }
@@ -277,12 +294,21 @@ class FolderCalendarService {
     final changes = changeRows
         .map((row) => ScheduleChange.fromMap(Map<String, dynamic>.from(row)))
         .toList();
+    final revisionRows = await LocalDatabase.instance.queryRows(
+      CacheSchema.tableScheduleRevisions,
+      where: 'schedule_id IN ($schedulePlaceholders)',
+      whereArgs: scheduleIds,
+    );
+    final revisions = revisionRows
+        .map((row) => ScheduleRevision.fromMap(Map<String, dynamic>.from(row)))
+        .toList();
 
     return FolderCalendarData(
       groups: groups,
       schedules: schedules,
       changes: changes,
       tasks: tasks,
+      revisions: revisions,
     );
   }
 
@@ -372,7 +398,8 @@ class FolderCalendarService {
           .from(CacheSchema.tableScheduleChanges)
           .select(
             'id, schedule_id, original_date, change_type, new_date, '
-            'new_start_time, new_end_time, new_location, note, created_by, '
+            'new_start_time, new_end_time, new_location, new_title, '
+            'new_description, is_private, note, created_by, '
             'created_at, updated_at, version',
           )
           .inFilter('schedule_id', scheduleIds),
@@ -381,12 +408,21 @@ class FolderCalendarService {
     await _upsertCache(CacheSchema.tableScheduleChanges, changeRows);
 
     final changes = changeRows.map(ScheduleChange.fromMap).toList();
+    final revisionRows = List<Map<String, dynamic>>.from(
+      await _client
+          .from(CacheSchema.tableScheduleRevisions)
+          .select()
+          .inFilter('schedule_id', scheduleIds),
+    );
+    await _upsertCache(CacheSchema.tableScheduleRevisions, revisionRows);
+    final revisions = revisionRows.map(ScheduleRevision.fromMap).toList();
 
     return FolderCalendarData(
       groups: groups,
       schedules: schedules,
       changes: changes,
       tasks: tasks,
+      revisions: revisions,
     );
   }
 

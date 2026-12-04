@@ -148,6 +148,7 @@ class _FolderDetailPageState extends State<FolderDetailPage>
           .hasUnreadAttendanceReminders(
             schedules: _calendarData.schedules,
             changes: _calendarData.changes,
+            revisions: _calendarData.revisions,
           );
     } catch (error) {
       errors.add('Pengingat kehadiran: $error');
@@ -180,6 +181,7 @@ class _FolderDetailPageState extends State<FolderDetailPage>
       await AttendanceReminderService.instance.markDueAttendanceRemindersRead(
         schedules: _calendarData.schedules,
         changes: _calendarData.changes,
+        revisions: _calendarData.revisions,
       );
       if (!mounted) return;
       setState(() {
@@ -295,6 +297,7 @@ class _FolderDetailPageState extends State<FolderDetailPage>
           schedules: _calendarData.schedules,
           changes: _calendarData.changes,
           tasks: [..._calendarData.tasks, task],
+          revisions: _calendarData.revisions,
         );
         _isSubmitting = false;
       });
@@ -345,6 +348,7 @@ class _FolderDetailPageState extends State<FolderDetailPage>
             for (final item in _calendarData.tasks)
               if (item.id == taskId) updated else item,
           ],
+          revisions: _calendarData.revisions,
         );
         _isSubmitting = false;
       });
@@ -381,6 +385,7 @@ class _FolderDetailPageState extends State<FolderDetailPage>
           tasks: _calendarData.tasks
               .where((item) => item.id != taskId)
               .toList(),
+          revisions: _calendarData.revisions,
         );
         _isSubmitting = false;
       });
@@ -409,6 +414,7 @@ class _FolderDetailPageState extends State<FolderDetailPage>
               else
                 task,
           ],
+          revisions: _calendarData.revisions,
         );
       });
     } catch (e) {
@@ -442,6 +448,7 @@ class _FolderDetailPageState extends State<FolderDetailPage>
           groups: _calendarData.groups,
           schedules: _calendarData.schedules,
           changes: _calendarData.changes,
+          revisions: _calendarData.revisions,
           tasks: _calendarData.tasks,
           isLoading: _isLoading,
           statusMessage: _statusMessage,
@@ -479,6 +486,7 @@ class _FolderDetailPageState extends State<FolderDetailPage>
         return AttendanceTab(
           schedules: _calendarData.schedules,
           changes: _calendarData.changes,
+          revisions: _calendarData.revisions,
           isLoading: _isLoading,
           onRefresh: _loadFolderData,
         );
