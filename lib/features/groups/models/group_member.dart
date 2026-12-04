@@ -6,6 +6,7 @@ class GroupMember {
     required this.userId,
     required this.role,
     required this.displayName,
+    this.avatarUrl,
     this.joinedAt,
   });
 
@@ -14,6 +15,7 @@ class GroupMember {
   final String userId;
   final String role;
   final String displayName;
+  final String? avatarUrl;
   final DateTime? joinedAt;
 
   bool get isOwner => role.toLowerCase() == 'owner';
@@ -27,7 +29,10 @@ class GroupMember {
       groupId: map['group_id'] as String,
       userId: map['user_id'] as String,
       role: (map['role'] as String?) ?? 'member',
-      displayName: displayName.trim().isNotEmpty ? displayName.trim() : 'Anggota',
+      displayName: displayName.trim().isNotEmpty
+          ? displayName.trim()
+          : 'Anggota',
+      avatarUrl: map['avatar_url'] as String?,
       joinedAt: _parseDate(map['joined_at']),
     );
   }

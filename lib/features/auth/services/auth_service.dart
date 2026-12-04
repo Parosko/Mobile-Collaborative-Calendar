@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/database/cache_schema.dart';
@@ -16,6 +18,13 @@ class AuthActionResult {
   final String? message;
 }
 
+class AvatarUploadResult {
+  const AvatarUploadResult({required this.profile, this.cleanupWarning});
+
+  final UserProfile profile;
+  final String? cleanupWarning;
+}
+
 // Handle Supabase Auth + sync ke tabel profiles & cache SQLite
 class AuthService {
   AuthService._();
@@ -23,6 +32,7 @@ class AuthService {
   static final AuthService instance = AuthService._();
 
   static const String _profileCacheKeyPrefix = 'profile_';
+  static const String _avatarBucket = 'avatars';
 
   SupabaseClient get _client => SupabaseService.client;
 
@@ -44,9 +54,7 @@ class AuthService {
       final response = await _client.auth.signUp(
         email: trimmedEmail,
         password: password,
-        data: {
-          'display_name': trimmedName,
-        },
+        data: {'display_name': trimmedName},
       );
 
       final user = response.user;
@@ -77,10 +85,7 @@ class AuthService {
     }
   }
 
-  Future<void> signIn({
-    required String email,
-    required String password,
-  }) async {
+  Future<void> signIn({required String email, required String password}) async {
     final trimmedEmail = email.trim();
 
     try {
@@ -91,7 +96,8 @@ class AuthService {
 
       final user = response.user;
       if (user != null) {
-        final metadataName = (user.userMetadata?['display_name'] as String?) ?? '';
+        final metadataName =
+            (user.userMetadata?['display_name'] as String?) ?? '';
         await _ensureProfileSynced(
           user: user,
           preferredDisplayName: metadataName,
@@ -155,7 +161,8 @@ class AuthService {
         .maybeSingle();
 
     if (row == null) {
-      final metadataName = (user.userMetadata?['display_name'] as String?) ?? '';
+      final metadataName =
+          (user.userMetadata?['display_name'] as String?) ?? '';
       return _ensureProfileSynced(
         user: user,
         preferredDisplayName: metadataName,
@@ -165,6 +172,82 @@ class AuthService {
     final profile = UserProfile.fromMap(row, email: user.email);
     await _saveProfileToCache(profile);
     return profile;
+  }
+
+  Future<String?> createAvatarSignedUrl(String? avatarPath) async {
+    final path = avatarPath?.trim();
+    if (path == null || path.isEmpty) return null;
+    if (path.startsWith('http://') || path.startsWith('https://')) return path;
+
+    return _client.storage.from(_avatarBucket).createSignedUrl(path, 3600);
+  }
+
+  Future<AvatarUploadResult> uploadAvatar(Uint8List imageBytes) async {
+    final user = currentUser;
+    if (user == null) {
+      throw StateError('Sesi login tidak ditemukan. Silakan login ulang.');
+    }
+    if (imageBytes.isEmpty || imageBytes.length > 5 * 1024 * 1024) {
+      throw ArgumentError('Ukuran foto harus lebih kecil dari 5 MB.');
+    }
+
+    final previousRow = await _client
+        .from('profiles')
+        .select('avatar_url')
+        .eq('id', user.id)
+        .maybeSingle();
+    final previousAvatarPath = previousRow?['avatar_url'] as String?;
+    final avatarPath =
+        '${user.id}/${DateTime.now().microsecondsSinceEpoch}.jpg';
+    final avatarStorage = _client.storage.from(_avatarBucket);
+    await avatarStorage.uploadBinary(
+      avatarPath,
+      imageBytes,
+      fileOptions: const FileOptions(
+        cacheControl: '3600',
+        upsert: false,
+        contentType: 'image/jpeg',
+      ),
+    );
+
+    late final Map<String, dynamic> row;
+    try {
+      row = await _client
+          .from('profiles')
+          .update({
+            'avatar_url': avatarPath,
+            'updated_at': DateTime.now().toUtc().toIso8601String(),
+          })
+          .eq('id', user.id)
+          .select('id, display_name, avatar_url, created_at, updated_at')
+          .single();
+    } catch (error) {
+      try {
+        await avatarStorage.remove([avatarPath]);
+      } catch (cleanupError) {
+        throw StateError(
+          'Gagal menyimpan foto profil: $error. Pembersihan file sementara '
+          'juga gagal: $cleanupError',
+        );
+      }
+      rethrow;
+    }
+
+    final profile = UserProfile.fromMap(row, email: user.email);
+    await _saveProfileToCache(profile);
+
+    String? cleanupWarning;
+    if (previousAvatarPath != null &&
+        previousAvatarPath.isNotEmpty &&
+        !previousAvatarPath.startsWith('http://') &&
+        !previousAvatarPath.startsWith('https://')) {
+      try {
+        await avatarStorage.remove([previousAvatarPath]);
+      } catch (error) {
+        cleanupWarning = 'Foto lama belum dapat dihapus: $error';
+      }
+    }
+    return AvatarUploadResult(profile: profile, cleanupWarning: cleanupWarning);
   }
 
   // Pastikan row profiles ada dan display_name terisi
@@ -208,10 +291,7 @@ class AuthService {
 
       final inserted = await _client
           .from('profiles')
-          .upsert({
-            'id': user.id,
-            'display_name': fallbackName,
-          })
+          .upsert({'id': user.id, 'display_name': fallbackName})
           .select('id, display_name, avatar_url, created_at, updated_at')
           .single();
 

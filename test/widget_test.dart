@@ -22,11 +22,13 @@ import 'package:project_cc/features/folders/models/semester_folder.dart';
 import 'package:project_cc/features/folders/pages/folder_detail_page.dart';
 import 'package:project_cc/features/folders/widgets/folder_name_dialog.dart';
 import 'package:project_cc/features/groups/models/group_activity_log.dart';
+import 'package:project_cc/features/groups/models/group_member.dart';
 import 'package:project_cc/features/groups/models/study_group.dart';
 import 'package:project_cc/features/groups/pages/group_detail_page.dart';
 import 'package:project_cc/features/groups/widgets/group_activity_tab.dart';
 import 'package:project_cc/features/groups/widgets/group_form_dialog.dart';
 import 'package:project_cc/features/groups/widgets/folder_groups_tab.dart';
+import 'package:project_cc/features/profile/widgets/profile_avatar.dart';
 import 'package:project_cc/features/tasks/models/group_task.dart';
 import 'package:project_cc/features/tasks/widgets/task_list_view.dart';
 import 'package:project_cc/main.dart';
@@ -51,7 +53,6 @@ void main() {
       'name': 'Semester 6',
       'sort_order': 2,
     });
-
     expect(folder.id, 'f-1');
     expect(folder.userId, 'u-1');
     expect(folder.name, 'Semester 6');
@@ -62,6 +63,19 @@ void main() {
     expect(dbMap['sort_order'], 2);
   });
 
+  test('GroupMember reads avatar storage path returned by group RPC', () {
+    final member = GroupMember.fromMap({
+      'id': 'membership-1',
+      'group_id': 'group-1',
+      'user_id': 'user-1',
+      'role': 'member',
+      'avatar_url': 'user-1/avatar.jpg',
+    }, displayName: 'Ayu');
+
+    expect(member.displayName, 'Ayu');
+    expect(member.avatarUrl, 'user-1/avatar.jpg');
+  });
+
   testWidgets('Database setup screen renders when Supabase is not ready', (
     WidgetTester tester,
   ) async {
@@ -70,6 +84,26 @@ void main() {
     expect(find.text('Setup Database'), findsOneWidget);
     expect(find.text('Supabase (PostgreSQL)'), findsOneWidget);
     expect(find.text('SQLite (Cache Lokal)'), findsOneWidget);
+  });
+
+  testWidgets('Profile avatar falls back to the member initial', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: ProfileAvatar(
+            avatarPath: null,
+            displayName: 'Ayu',
+            radius: 20,
+            backgroundColor: Colors.blue,
+            foregroundColor: Colors.white,
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('A'), findsOneWidget);
   });
 
   testWidgets('Login page renders form and navigates to Register page', (

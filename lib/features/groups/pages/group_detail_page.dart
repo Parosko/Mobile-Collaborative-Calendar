@@ -24,6 +24,7 @@ import '../services/group_activity_service.dart';
 import '../services/group_service.dart';
 import '../widgets/group_activity_tab.dart';
 import '../widgets/group_form_dialog.dart';
+import '../../profile/widgets/profile_avatar.dart';
 
 // Halaman grup kecil: struktur sama seperti folder, tapi scope khusus 1 grup
 class GroupDetailPage extends StatefulWidget {
@@ -852,19 +853,16 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
 
           return Card(
             child: ListTile(
-              leading: CircleAvatar(
+              leading: ProfileAvatar(
+                avatarPath: member.avatarUrl,
+                displayName: member.displayName,
+                radius: 20,
                 backgroundColor: member.isOwner
                     ? theme.colorScheme.primaryContainer
                     : theme.colorScheme.surfaceContainerHighest,
-                child: Text(
-                  member.displayName[0].toUpperCase(),
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: member.isOwner
-                        ? theme.colorScheme.onPrimaryContainer
-                        : theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
+                foregroundColor: member.isOwner
+                    ? theme.colorScheme.onPrimaryContainer
+                    : theme.colorScheme.onSurfaceVariant,
               ),
               title: Text(
                 isSelf ? '${member.displayName} (Kamu)' : member.displayName,

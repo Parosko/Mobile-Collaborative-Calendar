@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:image_cropper/image_cropper.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../auth/models/user_profile.dart';
 import '../../auth/services/auth_service.dart';
+import '../widgets/profile_avatar.dart';
 
 // Halaman profil pengguna (hasil recycle dari landing page awal)
 class ProfilePage extends StatefulWidget {
@@ -15,6 +18,7 @@ class _ProfilePageState extends State<ProfilePage> {
   UserProfile? _profile;
   bool _loadingProfile = true;
   bool _signingOut = false;
+  bool _updatingAvatar = false;
   String? _statusMessage;
 
   @override
@@ -86,9 +90,65 @@ class _ProfilePageState extends State<ProfilePage> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _signingOut = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Gagal keluar: $e')),
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Gagal keluar: $e')));
+    }
+  }
+
+  Future<void> _changeProfilePicture() async {
+    if (_updatingAvatar) return;
+    setState(() => _updatingAvatar = true);
+
+    try {
+      final picked = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 2048,
+        maxHeight: 2048,
+        imageQuality: 90,
       );
+      if (picked == null || !mounted) return;
+
+      final cropped = await ImageCropper().cropImage(
+        sourcePath: picked.path,
+        aspectRatio: const CropAspectRatio(ratioX: 1, ratioY: 1),
+        compressFormat: ImageCompressFormat.jpg,
+        compressQuality: 85,
+        uiSettings: [
+          AndroidUiSettings(
+            toolbarTitle: 'Atur Foto Profil',
+            lockAspectRatio: true,
+          ),
+          IOSUiSettings(
+            title: 'Atur Foto Profil',
+            aspectRatioLockEnabled: true,
+          ),
+          WebUiSettings(context: context),
+        ],
+      );
+      if (cropped == null || !mounted) return;
+
+      final result = await AuthService.instance.uploadAvatar(
+        await cropped.readAsBytes(),
+      );
+      if (!mounted) return;
+      setState(() => _profile = result.profile);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            result.cleanupWarning == null
+                ? 'Foto profil berhasil diperbarui.'
+                : 'Foto profil diperbarui. ${result.cleanupWarning}',
+          ),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Gagal memperbarui foto profil: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _updatingAvatar = false);
     }
   }
 
@@ -98,16 +158,15 @@ class _ProfilePageState extends State<ProfilePage> {
     final user = AuthService.instance.currentUser;
     final metadataName =
         (user?.userMetadata?['display_name'] as String?)?.trim() ?? '';
-    final displayName = _profile?.effectiveName ??
+    final displayName =
+        _profile?.effectiveName ??
         (metadataName.isNotEmpty
             ? metadataName
             : (user?.email?.split('@').first ?? 'Pengguna'));
     final email = user?.email ?? '-';
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Profil'),
-      ),
+      appBar: AppBar(title: const Text('Profil')),
       body: RefreshIndicator(
         onRefresh: _loadProfile,
         child: ListView(
@@ -116,40 +175,59 @@ class _ProfilePageState extends State<ProfilePage> {
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(20),
-                child: Row(
+                child: Column(
                   children: [
-                    CircleAvatar(
-                      radius: 28,
-                      backgroundColor: theme.colorScheme.primaryContainer,
-                      child: Text(
-                        displayName.isNotEmpty
-                            ? displayName[0].toUpperCase()
-                            : '?',
-                        style: theme.textTheme.headlineSmall?.copyWith(
-                          color: theme.colorScheme.onPrimaryContainer,
-                          fontWeight: FontWeight.bold,
+                    Row(
+                      children: [
+                        ProfileAvatar(
+                          avatarPath: _profile?.avatarUrl,
+                          displayName: displayName,
+                          radius: 28,
+                          backgroundColor: theme.colorScheme.primaryContainer,
+                          foregroundColor: theme.colorScheme.onPrimaryContainer,
                         ),
-                      ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                displayName,
+                                style: theme.textTheme.titleLarge?.copyWith(
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                email,
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            displayName,
-                            style: theme.textTheme.titleLarge?.copyWith(
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            email,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton.icon(
+                        onPressed: _updatingAvatar
+                            ? null
+                            : _changeProfilePicture,
+                        icon: _updatingAvatar
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.photo_camera_outlined),
+                        label: Text(
+                          _updatingAvatar ? 'Menyimpan foto...' : 'Ubah foto',
+                        ),
                       ),
                     ),
                   ],
