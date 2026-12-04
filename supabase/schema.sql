@@ -141,6 +141,14 @@ CREATE TABLE public.group_activity_logs (
 );
 CREATE INDEX group_activity_logs_group_created_idx
   ON public.group_activity_logs (group_id, created_at DESC, id DESC);
+CREATE TABLE public.group_activity_reads (
+  user_id uuid NOT NULL,
+  group_id uuid NOT NULL,
+  last_read_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT group_activity_reads_pkey PRIMARY KEY (user_id, group_id),
+  CONSTRAINT group_activity_reads_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE,
+  CONSTRAINT group_activity_reads_group_id_fkey FOREIGN KEY (group_id) REFERENCES public.groups(id) ON DELETE CASCADE
+);
 CREATE TABLE public.task_progress (
   id uuid NOT NULL DEFAULT gen_random_uuid(),
   task_id uuid NOT NULL,
@@ -185,6 +193,15 @@ CREATE TABLE public.attendance (
 );
 CREATE UNIQUE INDEX idx_attendance_setting_date
   ON public.attendance (course_setting_id, class_date);
+CREATE TABLE public.attendance_reminder_reads (
+  user_id uuid NOT NULL,
+  schedule_id uuid NOT NULL,
+  class_date date NOT NULL,
+  read_at timestamp with time zone NOT NULL DEFAULT now(),
+  CONSTRAINT attendance_reminder_reads_pkey PRIMARY KEY (user_id, schedule_id, class_date),
+  CONSTRAINT attendance_reminder_reads_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE,
+  CONSTRAINT attendance_reminder_reads_schedule_id_fkey FOREIGN KEY (schedule_id) REFERENCES public.schedules(id) ON DELETE CASCADE
+);
 CREATE TABLE public.reminders (
   id uuid NOT NULL DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL,

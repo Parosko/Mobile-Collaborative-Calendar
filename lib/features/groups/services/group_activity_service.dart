@@ -29,4 +29,30 @@ class GroupActivityService {
     );
     return rows.map(GroupActivityLog.fromMap).toList();
   }
+
+  Future<Set<String>> fetchUnreadGroupIds(List<String> groupIds) async {
+    if (groupIds.isEmpty) return const {};
+
+    final rows = await _client.rpc(
+      'get_unread_group_activity_group_ids',
+      params: {'p_group_ids': groupIds},
+    );
+    if (rows is! List) {
+      throw const FormatException('Status aktivitas grup tidak valid.');
+    }
+    return {
+      for (final row in rows)
+        if (row is String)
+          row
+        else
+          throw const FormatException('ID grup aktivitas tidak valid.'),
+    };
+  }
+
+  Future<void> markGroupActivityRead(String groupId) async {
+    await _client.rpc(
+      'mark_group_activity_read',
+      params: {'p_group_id': groupId},
+    );
+  }
 }

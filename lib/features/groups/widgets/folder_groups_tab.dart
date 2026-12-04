@@ -16,6 +16,7 @@ class FolderGroupsTab extends StatefulWidget {
     required this.folderId,
     required this.folderName,
     required this.groups,
+    required this.unreadGroupIds,
     required this.isLoading,
     required this.onRefresh,
   });
@@ -23,6 +24,7 @@ class FolderGroupsTab extends StatefulWidget {
   final String folderId;
   final String folderName;
   final List<StudyGroup> groups;
+  final Set<String> unreadGroupIds;
   final bool isLoading;
   final Future<void> Function() onRefresh;
 
@@ -173,9 +175,7 @@ class _FolderGroupsTabState extends State<FolderGroupsTab> {
 
   Future<void> _openGroup(StudyGroup group) async {
     await Navigator.of(context).push<bool>(
-      MaterialPageRoute<bool>(
-        builder: (_) => GroupDetailPage(group: group),
-      ),
+      MaterialPageRoute<bool>(builder: (_) => GroupDetailPage(group: group)),
     );
     if (mounted) {
       await widget.onRefresh();
@@ -183,9 +183,9 @@ class _FolderGroupsTabState extends State<FolderGroupsTab> {
   }
 
   void _showSnack(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -257,11 +257,19 @@ class _FolderGroupsTabState extends State<FolderGroupsTab> {
                       final group = widget.groups[index];
                       return Card(
                         child: ListTile(
-                          leading: CircleAvatar(
-                            backgroundColor: theme.colorScheme.primaryContainer,
-                            child: Icon(
-                              Icons.groups_outlined,
-                              color: theme.colorScheme.onPrimaryContainer,
+                          leading: Badge(
+                            isLabelVisible: widget.unreadGroupIds.contains(
+                              group.id,
+                            ),
+                            backgroundColor: Colors.red,
+                            smallSize: 9,
+                            child: CircleAvatar(
+                              backgroundColor:
+                                  theme.colorScheme.primaryContainer,
+                              child: Icon(
+                                Icons.groups_outlined,
+                                color: theme.colorScheme.onPrimaryContainer,
+                              ),
                             ),
                           ),
                           title: Text(

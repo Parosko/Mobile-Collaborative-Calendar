@@ -9,6 +9,7 @@ import '../../calendar/services/folder_calendar_service.dart';
 import '../../calendar/widgets/schedule_calendar_view.dart';
 import '../../groups/models/study_group.dart';
 import '../../groups/pages/group_detail_page.dart';
+import '../../groups/services/group_activity_service.dart';
 import '../../groups/services/group_service.dart';
 import '../../groups/widgets/folder_groups_tab.dart';
 import '../../tasks/models/group_task.dart';
@@ -29,7 +30,8 @@ class FolderDetailPage extends StatefulWidget {
   State<FolderDetailPage> createState() => _FolderDetailPageState();
 }
 
-class _FolderDetailPageState extends State<FolderDetailPage> {
+class _FolderDetailPageState extends State<FolderDetailPage>
+    with WidgetsBindingObserver {
   late SemesterFolder _folder;
   int _currentTabIndex = 0;
 
@@ -40,16 +42,33 @@ class _FolderDetailPageState extends State<FolderDetailPage> {
     tasks: [],
   );
   List<StudyGroup> _groups = [];
+  Set<String> _unreadGroupIds = {};
 
   bool _isLoading = true;
   bool _isSubmitting = false;
+  bool _hasUnreadAttendanceReminders = false;
+  int _badgeRefreshGeneration = 0;
+  int _attendanceReadGeneration = 0;
   String? _statusMessage;
+  String? _notificationBadgeError;
 
   @override
   void initState() {
     super.initState();
     _folder = widget.folder;
+    WidgetsBinding.instance.addObserver(this);
     _loadFolderData();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refreshNotificationBadges();
   }
 
   // Cache-first: tampilkan cache dulu, lalu ambil data terbaru dari Supabase
@@ -113,6 +132,68 @@ class _FolderDetailPageState extends State<FolderDetailPage> {
       setState(() {
         _statusMessage ??= 'Pengingat kehadiran belum tersinkron: $error';
       });
+    }
+    await _refreshNotificationBadges();
+  }
+
+  Future<void> _refreshNotificationBadges() async {
+    final refreshGeneration = ++_badgeRefreshGeneration;
+    final attendanceReadGeneration = _attendanceReadGeneration;
+    bool? hasUnreadAttendanceReminders;
+    Set<String>? unreadGroupIds;
+    final errors = <String>[];
+
+    try {
+      hasUnreadAttendanceReminders = await AttendanceReminderService.instance
+          .hasUnreadAttendanceReminders(
+            schedules: _calendarData.schedules,
+            changes: _calendarData.changes,
+          );
+    } catch (error) {
+      errors.add('Pengingat kehadiran: $error');
+    }
+
+    try {
+      unreadGroupIds = await GroupActivityService.instance.fetchUnreadGroupIds(
+        _groups.map((group) => group.id).toList(),
+      );
+    } catch (error) {
+      errors.add('Aktivitas grup: $error');
+    }
+
+    if (!mounted || refreshGeneration != _badgeRefreshGeneration) return;
+    setState(() {
+      if (hasUnreadAttendanceReminders != null &&
+          attendanceReadGeneration == _attendanceReadGeneration) {
+        _hasUnreadAttendanceReminders = hasUnreadAttendanceReminders;
+      }
+      if (unreadGroupIds != null) _unreadGroupIds = unreadGroupIds;
+      _notificationBadgeError = errors.isEmpty
+          ? null
+          : 'Status red dot gagal dimuat (${errors.join('; ')}).';
+    });
+  }
+
+  Future<void> _markAttendanceRemindersRead() async {
+    final readGeneration = ++_attendanceReadGeneration;
+    try {
+      await AttendanceReminderService.instance.markDueAttendanceRemindersRead(
+        schedules: _calendarData.schedules,
+        changes: _calendarData.changes,
+      );
+      if (!mounted) return;
+      setState(() {
+        if (readGeneration == _attendanceReadGeneration) {
+          _hasUnreadAttendanceReminders = false;
+          _notificationBadgeError = null;
+        }
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(
+        () => _notificationBadgeError =
+            'Gagal menandai pengingat kehadiran sebagai dibaca: $error',
+      );
     }
   }
 
@@ -377,6 +458,7 @@ class _FolderDetailPageState extends State<FolderDetailPage> {
           folderId: _folder.id,
           folderName: _folder.name,
           groups: _groups,
+          unreadGroupIds: _unreadGroupIds,
           isLoading: _isLoading,
           onRefresh: _loadFolderData,
         );
@@ -450,6 +532,14 @@ class _FolderDetailPageState extends State<FolderDetailPage> {
       body: Column(
         children: [
           if (_isLoading || _isSubmitting) const LinearProgressIndicator(),
+          if (_notificationBadgeError != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Text(
+                _notificationBadgeError!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ),
           Expanded(child: _buildBody()),
         ],
       ),
@@ -464,26 +554,51 @@ class _FolderDetailPageState extends State<FolderDetailPage> {
         selectedIndex: _currentTabIndex,
         onDestinationSelected: (index) {
           setState(() => _currentTabIndex = index);
+          if (index == 3) {
+            _markAttendanceRemindersRead();
+          } else {
+            _refreshNotificationBadges();
+          }
         },
-        destinations: const [
-          NavigationDestination(
+        destinations: [
+          const NavigationDestination(
             icon: Icon(Icons.calendar_month_outlined),
             selectedIcon: Icon(Icons.calendar_month),
             label: 'Kalender',
           ),
           NavigationDestination(
-            icon: Icon(Icons.groups_outlined),
-            selectedIcon: Icon(Icons.groups),
+            icon: Badge(
+              isLabelVisible: _unreadGroupIds.isNotEmpty,
+              backgroundColor: Colors.red,
+              smallSize: 9,
+              child: const Icon(Icons.groups_outlined),
+            ),
+            selectedIcon: Badge(
+              isLabelVisible: _unreadGroupIds.isNotEmpty,
+              backgroundColor: Colors.red,
+              smallSize: 9,
+              child: const Icon(Icons.groups),
+            ),
             label: 'Grup',
           ),
-          NavigationDestination(
+          const NavigationDestination(
             icon: Icon(Icons.assignment_outlined),
             selectedIcon: Icon(Icons.assignment),
             label: 'Tugas',
           ),
           NavigationDestination(
-            icon: Icon(Icons.fact_check_outlined),
-            selectedIcon: Icon(Icons.fact_check),
+            icon: Badge(
+              isLabelVisible: _hasUnreadAttendanceReminders,
+              backgroundColor: Colors.red,
+              smallSize: 9,
+              child: const Icon(Icons.fact_check_outlined),
+            ),
+            selectedIcon: Badge(
+              isLabelVisible: _hasUnreadAttendanceReminders,
+              backgroundColor: Colors.red,
+              smallSize: 9,
+              child: const Icon(Icons.fact_check),
+            ),
             label: 'Kehadiran',
           ),
         ],

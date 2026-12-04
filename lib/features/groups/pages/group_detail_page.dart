@@ -47,6 +47,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
   List<GroupMember> _members = [];
   List<GroupInvite> _invites = [];
   List<GroupActivityLog> _activityLogs = [];
+  bool _hasUnreadActivity = false;
 
   bool _isLoading = true;
   bool _isSubmitting = false;
@@ -62,6 +63,26 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
     _group = widget.group;
     _currentTabIndex = widget.initialTabIndex;
     _loadAll();
+    if (_currentTabIndex == 2) {
+      _loadActivity();
+    } else {
+      _refreshUnreadActivity();
+    }
+  }
+
+  Future<void> _refreshUnreadActivity() async {
+    if (!SupabaseService.isInitialized) return;
+    try {
+      final unreadGroupIds = await GroupActivityService.instance
+          .fetchUnreadGroupIds([_group.id]);
+      if (!mounted || _currentTabIndex == 2) return;
+      setState(() => _hasUnreadActivity = unreadGroupIds.contains(_group.id));
+    } catch (error) {
+      if (!mounted) return;
+      setState(
+        () => _activityError = 'Gagal memuat status aktivitas baru: $error',
+      );
+    }
   }
 
   Future<void> _loadAll() async {
@@ -144,11 +165,24 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
         offset: offset,
       );
       if (!mounted) return;
+      var markedRead = false;
+      String? readError;
+      if (reset) {
+        try {
+          await GroupActivityService.instance.markGroupActivityRead(_group.id);
+          markedRead = true;
+        } catch (error) {
+          readError = 'Gagal menandai aktivitas sebagai dibaca: $error';
+        }
+      }
+      if (!mounted) return;
       setState(() {
         _activityLogs = reset ? page : [..._activityLogs, ...page];
         _activityOffset = _activityLogs.length;
         _hasMoreActivity = page.length == GroupActivityService.pageSize;
         _isLoadingActivity = false;
+        if (markedRead) _hasUnreadActivity = false;
+        _activityError = readError;
       });
     } catch (e) {
       if (!mounted) return;
@@ -854,8 +888,10 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
             child: ListTile(
               enabled: false,
               leading: Icon(Icons.notifications_outlined),
-              title: Text('Pengingat & Notifikasi Grup'),
-              subtitle: Text('Akan dikembangkan di tahap pengingat.'),
+              title: Text('Pembaruan Grup'),
+              subtitle: Text(
+                'Perubahan jadwal dan tugas ditandai di tab Aktivitas.',
+              ),
             ),
           ),
           const SizedBox(height: 24),
@@ -918,30 +954,44 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
         selectedIndex: _currentTabIndex,
         onDestinationSelected: (index) {
           setState(() => _currentTabIndex = index);
-          if (index == 2) _loadActivity();
+          if (index == 2) {
+            _loadActivity();
+          } else {
+            _refreshUnreadActivity();
+          }
         },
-        destinations: const [
-          NavigationDestination(
+        destinations: [
+          const NavigationDestination(
             icon: Icon(Icons.calendar_month_outlined),
             selectedIcon: Icon(Icons.calendar_month),
             label: 'Kalender',
           ),
-          NavigationDestination(
+          const NavigationDestination(
             icon: Icon(Icons.assignment_outlined),
             selectedIcon: Icon(Icons.assignment),
             label: 'Tugas',
           ),
           NavigationDestination(
-            icon: Icon(Icons.history_outlined),
-            selectedIcon: Icon(Icons.history),
+            icon: Badge(
+              isLabelVisible: _hasUnreadActivity,
+              backgroundColor: Colors.red,
+              smallSize: 9,
+              child: Icon(Icons.history_outlined),
+            ),
+            selectedIcon: Badge(
+              isLabelVisible: _hasUnreadActivity,
+              backgroundColor: Colors.red,
+              smallSize: 9,
+              child: Icon(Icons.history),
+            ),
             label: 'Aktivitas',
           ),
-          NavigationDestination(
+          const NavigationDestination(
             icon: Icon(Icons.people_outline),
             selectedIcon: Icon(Icons.people),
             label: 'Anggota',
           ),
-          NavigationDestination(
+          const NavigationDestination(
             icon: Icon(Icons.settings_outlined),
             selectedIcon: Icon(Icons.settings),
             label: 'Pengaturan',

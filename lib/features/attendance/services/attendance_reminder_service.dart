@@ -159,9 +159,11 @@ class AttendanceReminderService {
         reminders.add(
           _AttendanceReminder(
             id: _notificationId(event.scheduleId, event.date),
+            scheduleId: event.scheduleId,
             scheduledDate: scheduledDate,
             title: event.title,
             date: event.date,
+            isRead: false,
           ),
         );
       }
@@ -203,6 +205,158 @@ class AttendanceReminderService {
         androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
       );
     }
+  }
+
+  Future<bool> hasUnreadAttendanceReminders({
+    required List<GroupSchedule> schedules,
+    required List<ScheduleChange> changes,
+  }) async {
+    final unreadScheduleIds = await fetchUnreadAttendanceReminderScheduleIds(
+      schedules: schedules,
+      changes: changes,
+    );
+    return unreadScheduleIds.isNotEmpty;
+  }
+
+  Future<Set<String>> fetchUnreadAttendanceReminderScheduleIds({
+    required List<GroupSchedule> schedules,
+    required List<ScheduleChange> changes,
+  }) async {
+    final reminders = await _dueAttendanceReminders(schedules, changes);
+    return {
+      for (final reminder in reminders)
+        if (!reminder.isRead) reminder.scheduleId,
+    };
+  }
+
+  Future<void> markDueAttendanceRemindersRead({
+    required List<GroupSchedule> schedules,
+    required List<ScheduleChange> changes,
+  }) async {
+    final reminders = await _dueAttendanceReminders(schedules, changes);
+    final unread = reminders.where((reminder) => !reminder.isRead).toList();
+    if (unread.isEmpty) return;
+
+    final userId = _client.auth.currentUser?.id;
+    if (userId == null) {
+      throw StateError('Sesi login tidak ditemukan. Silakan login ulang.');
+    }
+
+    final readAt = DateTime.now().toUtc().toIso8601String();
+    await _client.from('attendance_reminder_reads').upsert([
+      for (final reminder in unread)
+        {
+          'user_id': userId,
+          'schedule_id': reminder.scheduleId,
+          'class_date': _dateString(reminder.date),
+          'read_at': readAt,
+        },
+    ], onConflict: 'user_id,schedule_id,class_date');
+  }
+
+  Future<List<_AttendanceReminder>> _dueAttendanceReminders(
+    List<GroupSchedule> schedules,
+    List<ScheduleChange> changes,
+  ) async {
+    if (schedules.isEmpty) return const [];
+
+    final userId = _client.auth.currentUser?.id;
+    if (userId == null) {
+      throw StateError('Sesi login tidak ditemukan. Silakan login ulang.');
+    }
+
+    final scheduleIds = schedules.map((schedule) => schedule.id).toList();
+    final settingRows = List<Map<String, dynamic>>.from(
+      await _client
+          .from(CacheSchema.tableCourseSettings)
+          .select('id, schedule_id')
+          .eq('user_id', userId)
+          .eq('attendance_enabled', true)
+          .inFilter('schedule_id', scheduleIds),
+    );
+    final settingByScheduleId = <String, String>{
+      for (final setting in settingRows)
+        if (setting['schedule_id'] != null)
+          setting['schedule_id'] as String: setting['id'] as String,
+    };
+    if (settingByScheduleId.isEmpty) return const [];
+
+    final activeSchedules = schedules
+        .where((schedule) => settingByScheduleId.containsKey(schedule.id))
+        .toList();
+    final earliestStart = activeSchedules
+        .map((schedule) => ScheduleResolver.dateOnly(schedule.startsOn))
+        .reduce((left, right) => left.isBefore(right) ? left : right);
+    final now = DateTime.now();
+    final today = ScheduleResolver.dateOnly(now);
+    if (earliestStart.isAfter(today)) return const [];
+
+    final activeScheduleIds = activeSchedules
+        .map((schedule) => schedule.id)
+        .toList();
+    final activeChanges = changes
+        .where((change) => settingByScheduleId.containsKey(change.scheduleId))
+        .toList();
+    final resolved = ScheduleResolver.resolveForRange(
+      schedules: activeSchedules,
+      changes: activeChanges,
+      rangeStart: earliestStart,
+      rangeEnd: today,
+    );
+    final settingIds = settingByScheduleId.values.toSet().toList();
+    final recordRows = List<Map<String, dynamic>>.from(
+      await _client
+          .from(CacheSchema.tableAttendance)
+          .select('course_setting_id, class_date')
+          .eq('user_id', userId)
+          .inFilter('course_setting_id', settingIds)
+          .gte('class_date', _dateString(earliestStart))
+          .lte('class_date', _dateString(today)),
+    );
+    final recorded = {
+      for (final record in recordRows)
+        '${record['course_setting_id']}|${record['class_date']}',
+    };
+    final readRows = List<Map<String, dynamic>>.from(
+      await _client
+          .from('attendance_reminder_reads')
+          .select('schedule_id, class_date')
+          .eq('user_id', userId)
+          .inFilter('schedule_id', activeScheduleIds)
+          .gte('class_date', _dateString(earliestStart))
+          .lte('class_date', _dateString(today)),
+    );
+    final readKeys = {
+      for (final read in readRows)
+        '${read['schedule_id']}|${read['class_date']}',
+    };
+
+    final reminders = <_AttendanceReminder>[];
+    for (final dailyEvents in resolved.values) {
+      for (final event in dailyEvents) {
+        if (event.isCancelled) continue;
+        final settingId = settingByScheduleId[event.scheduleId];
+        final key = '${event.scheduleId}|${_dateString(event.date)}';
+        if (settingId == null ||
+            recorded.contains('$settingId|${_dateString(event.date)}')) {
+          continue;
+        }
+
+        final scheduledDate = _notificationTime(event.date, event.endTime);
+        if (scheduledDate.isAfter(now)) continue;
+        reminders.add(
+          _AttendanceReminder(
+            id: _notificationId(event.scheduleId, event.date),
+            scheduleId: event.scheduleId,
+            scheduledDate: scheduledDate,
+            title: event.title,
+            date: event.date,
+            isRead: readKeys.contains(key),
+          ),
+        );
+      }
+    }
+    return reminders;
   }
 
   Future<void> cancelAll() async {
@@ -259,13 +413,17 @@ class AttendanceReminderService {
 class _AttendanceReminder {
   const _AttendanceReminder({
     required this.id,
+    required this.scheduleId,
     required this.scheduledDate,
     required this.title,
     required this.date,
+    required this.isRead,
   });
 
   final int id;
+  final String scheduleId;
   final DateTime scheduledDate;
   final String title;
   final DateTime date;
+  final bool isRead;
 }

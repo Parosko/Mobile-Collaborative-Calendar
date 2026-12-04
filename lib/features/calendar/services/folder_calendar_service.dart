@@ -37,6 +37,138 @@ class FolderCalendarService {
 
   SupabaseClient get _client => SupabaseService.client;
 
+  Future<Map<String, FolderCalendarData>> fetchCalendarSourcesForFolders(
+    List<String> folderIds,
+  ) async {
+    if (folderIds.isEmpty) return const {};
+
+    final folderGroupRows = List<Map<String, dynamic>>.from(
+      await _client
+          .from(CacheSchema.tableFolderGroups)
+          .select('folder_id, group_id')
+          .inFilter('folder_id', folderIds),
+    );
+    final groupIdsByFolder = {
+      for (final folderId in folderIds) folderId: <String>{},
+    };
+    for (final row in folderGroupRows) {
+      final folderId = row['folder_id'] as String;
+      final groupId = row['group_id'] as String;
+      groupIdsByFolder[folderId]?.add(groupId);
+    }
+
+    final linkedGroupIds = groupIdsByFolder.values
+        .expand((groupIds) => groupIds)
+        .toSet()
+        .toList();
+    if (linkedGroupIds.isEmpty) {
+      return {
+        for (final folderId in folderIds)
+          folderId: const FolderCalendarData(
+            groups: [],
+            schedules: [],
+            changes: [],
+          ),
+      };
+    }
+
+    final groupRows = List<Map<String, dynamic>>.from(
+      await _client
+          .from(CacheSchema.tableGroups)
+          .select('id, name')
+          .inFilter('id', linkedGroupIds)
+          .isFilter('deleted_at', null),
+    );
+    final groupNameById = {
+      for (final row in groupRows)
+        row['id'] as String: (row['name'] as String?) ?? 'Grup',
+    };
+    for (final groupIds in groupIdsByFolder.values) {
+      groupIds.removeWhere((groupId) => !groupNameById.containsKey(groupId));
+    }
+
+    final activeGroupIds = groupNameById.keys.toList();
+    if (activeGroupIds.isEmpty) {
+      return {
+        for (final folderId in folderIds)
+          folderId: const FolderCalendarData(
+            groups: [],
+            schedules: [],
+            changes: [],
+          ),
+      };
+    }
+
+    final scheduleRows = List<Map<String, dynamic>>.from(
+      await _client
+          .from(CacheSchema.tableSchedules)
+          .select(
+            'id, group_id, title, description, location, day_of_week, '
+            'days_of_week, day_times, is_recurring, start_time, end_time, '
+            'starts_on, ends_on, is_private, created_by, version',
+          )
+          .inFilter('group_id', activeGroupIds),
+    );
+    final schedules = scheduleRows.map((row) {
+      final groupId = row['group_id'] as String;
+      return GroupSchedule.fromMap(
+        row,
+        groupName: groupNameById[groupId] ?? 'Grup',
+      );
+    }).toList();
+
+    final scheduleIds = schedules.map((schedule) => schedule.id).toList();
+    final changes = scheduleIds.isEmpty
+        ? const <ScheduleChange>[]
+        : List<Map<String, dynamic>>.from(
+            await _client
+                .from(CacheSchema.tableScheduleChanges)
+                .select(
+                  'id, schedule_id, original_date, change_type, new_date, '
+                  'new_start_time, new_end_time, new_location, note, '
+                  'created_by, created_at, updated_at, version',
+                )
+                .inFilter('schedule_id', scheduleIds),
+          ).map(ScheduleChange.fromMap).toList();
+
+    return {
+      for (final folderId in folderIds)
+        folderId: _calendarDataForGroups(
+          groupIdsByFolder[folderId]!,
+          groupNameById,
+          schedules,
+          changes,
+        ),
+    };
+  }
+
+  FolderCalendarData _calendarDataForGroups(
+    Set<String> groupIds,
+    Map<String, String> groupNameById,
+    List<GroupSchedule> schedules,
+    List<ScheduleChange> changes,
+  ) {
+    final folderSchedules = schedules
+        .where((schedule) => groupIds.contains(schedule.groupId))
+        .toList();
+    final folderScheduleIds = folderSchedules
+        .map((schedule) => schedule.id)
+        .toSet();
+    return FolderCalendarData(
+      groups: [
+        for (final groupId in groupIds)
+          JoinedGroupSummary(
+            id: groupId,
+            name: groupNameById[groupId] ?? 'Grup',
+          ),
+      ],
+      schedules: folderSchedules,
+      changes: changes
+          .where((change) => folderScheduleIds.contains(change.scheduleId))
+          .toList(),
+    );
+  }
+
   Future<FolderCalendarData> getCachedFolderCalendar(String folderId) async {
     if (!SupabaseService.isInitialized) {
       return const FolderCalendarData(groups: [], schedules: [], changes: []);

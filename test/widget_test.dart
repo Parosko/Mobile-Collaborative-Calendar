@@ -181,7 +181,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Kode Undangan'), findsOneWidget);
       expect(find.text('Buat Kode'), findsOneWidget);
-      expect(find.text('Pengingat & Notifikasi Grup'), findsOneWidget);
+      expect(find.text('Pembaruan Grup'), findsOneWidget);
+      expect(
+        find.text('Perubahan jadwal dan tugas ditandai di tab Aktivitas.'),
+        findsOneWidget,
+      );
       expect(
         tester.widget<NavigationBar>(find.byType(NavigationBar)).labelBehavior,
         NavigationDestinationLabelBehavior.onlyShowSelected,
@@ -622,12 +626,15 @@ void main() {
             folderId: 'f-1',
             folderName: 'Semester 6',
             groups: const [group],
+            unreadGroupIds: const {'g-1'},
             isLoading: false,
             onRefresh: () async {},
           ),
         ),
       ),
     );
+
+    expect(tester.widget<Badge>(find.byType(Badge)).isLabelVisible, isTrue);
 
     await tester.tap(find.byType(PopupMenuButton<String>));
     await tester.pumpAndSettle();
@@ -653,6 +660,7 @@ void main() {
             folderId: 'f-1',
             folderName: 'Semester 6',
             groups: const [group],
+            unreadGroupIds: const {},
             isLoading: false,
             onRefresh: () async {},
           ),

@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../../attendance/services/attendance_reminder_service.dart';
+import '../../calendar/services/folder_calendar_service.dart';
 import '../../folders/models/semester_folder.dart';
 import '../../folders/pages/folder_detail_page.dart';
 import '../../folders/services/semester_folder_service.dart';
 import '../../folders/widgets/folder_name_dialog.dart';
+import '../../groups/services/group_activity_service.dart';
 import '../../profile/pages/profile_page.dart';
 
 // Beranda utama: daftar folder semester pribadi
@@ -17,10 +19,13 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   List<SemesterFolder> _folders = [];
+  Set<String> _unreadFolderIds = {};
   bool _isLoading = true;
   bool _isSubmitting = false;
+  int _folderBadgeGeneration = 0;
   String? _statusMessage;
   String? _reminderError;
+  String? _folderBadgeError;
 
   @override
   void initState() {
@@ -39,6 +44,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _syncAttendanceReminders();
+      _refreshFolderNotificationBadges();
     }
   }
 
@@ -75,6 +81,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
 
     await _syncAttendanceReminders();
+    await _refreshFolderNotificationBadges();
   }
 
   Future<void> _syncAttendanceReminders() async {
@@ -87,6 +94,73 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           () => _reminderError = 'Pengingat kehadiran belum tersinkron: $error',
         );
       }
+    }
+  }
+
+  Future<void> _refreshFolderNotificationBadges() async {
+    final generation = ++_folderBadgeGeneration;
+    final folders = List<SemesterFolder>.of(_folders);
+    if (folders.isEmpty) {
+      if (mounted) {
+        setState(() {
+          _unreadFolderIds = {};
+          _folderBadgeError = null;
+        });
+      }
+      return;
+    }
+
+    try {
+      final sourcesByFolder = await FolderCalendarService.instance
+          .fetchCalendarSourcesForFolders(
+            folders.map((folder) => folder.id).toList(),
+          );
+      final allGroupIds = sourcesByFolder.values
+          .expand((source) => source.groups.map((group) => group.id))
+          .toSet()
+          .toList();
+      final allSchedules = {
+        for (final source in sourcesByFolder.values)
+          for (final schedule in source.schedules) schedule.id: schedule,
+      }.values.toList();
+      final allChanges = {
+        for (final source in sourcesByFolder.values)
+          for (final change in source.changes) change.id: change,
+      }.values.toList();
+      final unreadResults = await Future.wait([
+        GroupActivityService.instance.fetchUnreadGroupIds(allGroupIds),
+        AttendanceReminderService.instance
+            .fetchUnreadAttendanceReminderScheduleIds(
+              schedules: allSchedules,
+              changes: allChanges,
+            ),
+      ]);
+      final unreadGroupIds = unreadResults[0];
+      final unreadScheduleIds = unreadResults[1];
+      final unreadFolderIds = <String>{};
+
+      for (final folder in folders) {
+        final source = sourcesByFolder[folder.id];
+        if (source == null) continue;
+        if (source.groups.any((group) => unreadGroupIds.contains(group.id)) ||
+            source.schedules.any(
+              (schedule) => unreadScheduleIds.contains(schedule.id),
+            )) {
+          unreadFolderIds.add(folder.id);
+        }
+      }
+
+      if (!mounted || generation != _folderBadgeGeneration) return;
+      setState(() {
+        _unreadFolderIds = unreadFolderIds;
+        _folderBadgeError = null;
+      });
+    } catch (error) {
+      if (!mounted || generation != _folderBadgeGeneration) return;
+      setState(
+        () =>
+            _folderBadgeError = 'Status notifikasi folder gagal dimuat: $error',
+      );
     }
   }
 
@@ -184,6 +258,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       if (!mounted) return;
       setState(() {
         _folders = _folders.where((item) => item.id != folder.id).toList();
+        _unreadFolderIds = _unreadFolderIds
+            .where((id) => id != folder.id)
+            .toSet();
         _isSubmitting = false;
       });
     } catch (e) {
@@ -251,6 +328,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 style: TextStyle(color: theme.colorScheme.error),
               ),
             ),
+          if (_folderBadgeError != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Text(
+                _folderBadgeError!,
+                style: TextStyle(color: theme.colorScheme.error),
+              ),
+            ),
           Expanded(
             child: RefreshIndicator(
               onRefresh: _loadFolders,
@@ -300,12 +385,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                         final folder = _folders[index];
                         return Card(
                           child: ListTile(
-                            leading: CircleAvatar(
-                              backgroundColor:
-                                  theme.colorScheme.primaryContainer,
-                              child: Icon(
-                                Icons.folder_outlined,
-                                color: theme.colorScheme.onPrimaryContainer,
+                            leading: Badge(
+                              isLabelVisible: _unreadFolderIds.contains(
+                                folder.id,
+                              ),
+                              backgroundColor: Colors.red,
+                              smallSize: 9,
+                              child: CircleAvatar(
+                                backgroundColor:
+                                    theme.colorScheme.primaryContainer,
+                                child: Icon(
+                                  Icons.folder_outlined,
+                                  color: theme.colorScheme.onPrimaryContainer,
+                                ),
                               ),
                             ),
                             title: Text(
