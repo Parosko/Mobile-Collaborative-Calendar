@@ -67,7 +67,17 @@ class AttendanceReminderService {
         false;
   }
 
-  Future<void> syncForCurrentUser() async {
+  Future<void> syncForCurrentUser({
+    int maxScheduledReminders = _maxScheduledReminders,
+  }) async {
+    if (maxScheduledReminders < 0 ||
+        maxScheduledReminders > _maxScheduledReminders) {
+      throw ArgumentError.value(
+        maxScheduledReminders,
+        'maxScheduledReminders',
+        'Batas pengingat tidak valid.',
+      );
+    }
     await initialize();
     if (!_supportsNotifications) return;
 
@@ -182,7 +192,7 @@ class AttendanceReminderService {
     reminders.sort(
       (left, right) => left.scheduledDate.compareTo(right.scheduledDate),
     );
-    final selected = reminders.take(_maxScheduledReminders).toList();
+    final selected = reminders.take(maxScheduledReminders).toList();
     final desiredIds = selected.map((reminder) => reminder.id).toSet();
     final pending = await _notifications.pendingNotificationRequests();
     for (final item in pending) {

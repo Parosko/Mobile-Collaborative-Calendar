@@ -4,6 +4,7 @@ import '../../../core/database/supabase_service.dart';
 import '../../../core/widgets/app_bottom_navigation_bar.dart';
 import '../../../core/widgets/confirm_dialog.dart';
 import '../../attendance/services/attendance_reminder_service.dart';
+import '../../notifications/services/event_reminder_service.dart';
 import '../../attendance/widgets/attendance_tab.dart';
 import '../../calendar/services/folder_calendar_service.dart';
 import '../../calendar/widgets/schedule_calendar_view.dart';
@@ -126,14 +127,30 @@ class _FolderDetailPageState extends State<FolderDetailPage>
     }
 
     try {
-      await AttendanceReminderService.instance.syncForCurrentUser();
+      await EventReminderService.instance.syncForCurrentUser();
     } catch (error) {
       if (!mounted) return;
       setState(() {
-        _statusMessage ??= 'Pengingat kehadiran belum tersinkron: $error';
+        _statusMessage ??= 'Pengingat lokal belum tersinkron: $error';
       });
     }
     await _refreshNotificationBadges();
+  }
+
+  Future<void> _syncEventReminders() async {
+    try {
+      await EventReminderService.instance.syncForCurrentUser();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Perubahan tersimpan, tetapi pengingat lokal gagal diperbarui: '
+            '$error',
+          ),
+        ),
+      );
+    }
   }
 
   Future<void> _refreshNotificationBadges() async {
@@ -304,6 +321,7 @@ class _FolderDetailPageState extends State<FolderDetailPage>
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Tugas berhasil ditambahkan.')),
       );
+      await _syncEventReminders();
     } catch (e) {
       if (!mounted) return;
       setState(() => _isSubmitting = false);
@@ -352,6 +370,7 @@ class _FolderDetailPageState extends State<FolderDetailPage>
         );
         _isSubmitting = false;
       });
+      await _syncEventReminders();
     } catch (e) {
       if (!mounted) return;
       setState(() => _isSubmitting = false);
@@ -389,6 +408,7 @@ class _FolderDetailPageState extends State<FolderDetailPage>
         );
         _isSubmitting = false;
       });
+      await _syncEventReminders();
     } catch (e) {
       if (!mounted) return;
       setState(() => _isSubmitting = false);
@@ -417,6 +437,7 @@ class _FolderDetailPageState extends State<FolderDetailPage>
           revisions: _calendarData.revisions,
         );
       });
+      await _syncEventReminders();
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(

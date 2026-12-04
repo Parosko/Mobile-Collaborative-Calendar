@@ -8,6 +8,7 @@ import '../../calendar/models/schedule_revision.dart';
 import '../../calendar/utils/schedule_resolver.dart';
 import '../models/attendance_models.dart';
 import '../services/attendance_reminder_service.dart';
+import '../../notifications/services/event_reminder_service.dart';
 import '../services/attendance_service.dart';
 import '../pages/attendance_archive_page.dart';
 
@@ -161,7 +162,7 @@ class _AttendanceTabState extends State<AttendanceTab> {
       });
       final warnings = <String>[];
       try {
-        await AttendanceReminderService.instance.syncForCurrentUser();
+        await EventReminderService.instance.syncForCurrentUser();
       } catch (error) {
         warnings.add('Pengingat gagal diperbarui: $error');
       }
@@ -271,7 +272,7 @@ class _AttendanceTabState extends State<AttendanceTab> {
       });
       _showMessage('Status kehadiran disimpan.');
       try {
-        await AttendanceReminderService.instance.syncForCurrentUser();
+        await EventReminderService.instance.syncForCurrentUser();
       } catch (error) {
         if (mounted) {
           _showMessage(

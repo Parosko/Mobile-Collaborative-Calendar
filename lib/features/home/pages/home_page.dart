@@ -8,6 +8,7 @@ import '../../folders/services/semester_folder_service.dart';
 import '../../folders/widgets/folder_name_dialog.dart';
 import '../../groups/services/group_activity_service.dart';
 import '../../profile/pages/profile_page.dart';
+import '../../notifications/services/event_reminder_service.dart';
 
 // Beranda utama: daftar folder semester pribadi
 class HomePage extends StatefulWidget {
@@ -86,7 +87,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   Future<void> _syncAttendanceReminders() async {
     try {
-      await AttendanceReminderService.instance.syncForCurrentUser();
+      await EventReminderService.instance.syncForCurrentUser();
       if (mounted) setState(() => _reminderError = null);
     } catch (error) {
       if (mounted) {

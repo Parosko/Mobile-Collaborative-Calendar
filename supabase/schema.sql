@@ -5,6 +5,8 @@ CREATE TABLE public.profiles (
   id uuid NOT NULL,
   display_name text NOT NULL DEFAULT ''::text,
   avatar_url text,
+  schedule_reminders_enabled boolean NOT NULL DEFAULT false,
+  task_reminders_enabled boolean NOT NULL DEFAULT false,
   created_at timestamp with time zone NOT NULL DEFAULT now(),
   updated_at timestamp with time zone NOT NULL DEFAULT now(),
   CONSTRAINT profiles_pkey PRIMARY KEY (id),

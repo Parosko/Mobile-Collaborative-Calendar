@@ -5,7 +5,7 @@ import '../../../core/database/supabase_service.dart';
 import '../../../core/widgets/app_bottom_navigation_bar.dart';
 import '../../../core/widgets/confirm_dialog.dart';
 import '../../../core/widgets/feature_placeholder_view.dart';
-import '../../attendance/services/attendance_reminder_service.dart';
+import '../../notifications/services/event_reminder_service.dart';
 import '../../calendar/models/calendar_event.dart';
 import '../../calendar/models/group_schedule.dart';
 import '../../calendar/widgets/schedule_edit_scope_dialog.dart';
@@ -277,6 +277,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
         _isSubmitting = false;
       });
       _showSnack('Jadwal berhasil ditambahkan.');
+      await _syncReminders();
     } catch (e) {
       if (!mounted) return;
       setState(() => _isSubmitting = false);
@@ -335,7 +336,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
         });
         _showSnack('Pertemuan berhasil diperbarui.');
         _refreshUnreadActivity();
-        await _syncAttendanceReminders();
+        await _syncReminders();
       } catch (e) {
         if (!mounted) return;
         setState(() => _isSubmitting = false);
@@ -388,7 +389,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
       });
       _showSnack('Jadwal diperbarui mulai pertemuan ini.');
       _refreshUnreadActivity();
-      await _syncAttendanceReminders();
+      await _syncReminders();
     } catch (e) {
       if (!mounted) return;
       setState(() => _isSubmitting = false);
@@ -447,13 +448,13 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
     );
   }
 
-  Future<void> _syncAttendanceReminders() async {
+  Future<void> _syncReminders() async {
     try {
-      await AttendanceReminderService.instance.syncForCurrentUser();
+      await EventReminderService.instance.syncForCurrentUser();
     } catch (error) {
       if (mounted) {
         _showSnack(
-          'Perubahan tersimpan, tetapi pengingat kehadiran gagal diperbarui: '
+          'Perubahan tersimpan, tetapi pengingat lokal gagal diperbarui: '
           '$error',
         );
       }
@@ -497,6 +498,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
         _isSubmitting = false;
       });
       _showSnack('Jadwal berhasil dihapus.');
+      await _syncReminders();
     } catch (e) {
       if (!mounted) return;
       setState(() => _isSubmitting = false);
@@ -530,6 +532,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
         _isSubmitting = false;
       });
       _showSnack('Tugas berhasil ditambahkan.');
+      await _syncReminders();
     } catch (e) {
       if (!mounted) return;
       setState(() => _isSubmitting = false);
@@ -576,6 +579,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
         _isSubmitting = false;
       });
       _showSnack('Tugas berhasil diperbarui.');
+      await _syncReminders();
     } catch (e) {
       if (!mounted) return;
       setState(() => _isSubmitting = false);
@@ -611,6 +615,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
         _isSubmitting = false;
       });
       _showSnack('Tugas berhasil dihapus.');
+      await _syncReminders();
     } catch (e) {
       if (!mounted) return;
       setState(() => _isSubmitting = false);
@@ -636,6 +641,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
           revisions: _calendarData.revisions,
         );
       });
+      await _syncReminders();
     } catch (e) {
       if (!mounted) return;
       _showSnack('Gagal memperbarui progres tugas: $e');

@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:image_cropper/image_cropper.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../attendance/services/attendance_reminder_service.dart';
 import '../../auth/models/user_profile.dart';
 import '../../auth/services/auth_service.dart';
+import '../../notifications/services/event_reminder_service.dart';
 import '../widgets/profile_avatar.dart';
 
 // Halaman profil pengguna (hasil recycle dari landing page awal)
@@ -19,7 +21,11 @@ class _ProfilePageState extends State<ProfilePage> {
   bool _loadingProfile = true;
   bool _signingOut = false;
   bool _updatingAvatar = false;
+  bool _loadingReminderPreferences = true;
+  bool _updatingReminderPreferences = false;
+  ReminderPreferences _reminderPreferences = const ReminderPreferences();
   String? _statusMessage;
+  String? _reminderPreferencesError;
 
   @override
   void initState() {
@@ -57,6 +63,91 @@ class _ProfilePageState extends State<ProfilePage> {
         _statusMessage =
             'Belum dapat menyegarkan profil dari server (menampilkan data lokal).';
       });
+    }
+
+    await _loadReminderPreferences();
+  }
+
+  Future<void> _loadReminderPreferences() async {
+    setState(() {
+      _loadingReminderPreferences = true;
+      _reminderPreferencesError = null;
+    });
+    try {
+      final preferences = await EventReminderService.instance
+          .fetchPreferences();
+      if (!mounted) return;
+      setState(() {
+        _reminderPreferences = preferences;
+        _loadingReminderPreferences = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loadingReminderPreferences = false;
+        _reminderPreferencesError = 'Gagal memuat preferensi pengingat: $error';
+      });
+    }
+  }
+
+  Future<void> _updateReminderPreference({
+    required bool scheduleRemindersEnabled,
+    required bool taskRemindersEnabled,
+    required bool enabling,
+  }) async {
+    if (_updatingReminderPreferences) return;
+    setState(() => _updatingReminderPreferences = true);
+    try {
+      if (enabling &&
+          !await AttendanceReminderService.instance.requestPermission()) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Izin notifikasi belum diberikan. Aktifkan izin notifikasi '
+                'aplikasi di pengaturan perangkat.',
+              ),
+            ),
+          );
+        }
+        return;
+      }
+
+      final saved = await EventReminderService.instance.savePreferences(
+        ReminderPreferences(
+          scheduleRemindersEnabled: scheduleRemindersEnabled,
+          taskRemindersEnabled: taskRemindersEnabled,
+        ),
+      );
+      if (!mounted) return;
+      setState(() {
+        _reminderPreferences = saved;
+        _reminderPreferencesError = null;
+      });
+      try {
+        await EventReminderService.instance.syncForCurrentUser();
+      } catch (error) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'Preferensi tersimpan, tetapi pengingat gagal diperbarui: '
+                '$error',
+              ),
+            ),
+          );
+        }
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Gagal menyimpan preferensi pengingat: $error'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _updatingReminderPreferences = false);
     }
   }
 
@@ -268,6 +359,70 @@ class _ProfilePageState extends State<ProfilePage> {
                     leading: const Icon(Icons.email_outlined),
                     title: const Text('Email'),
                     subtitle: Text(email),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 24),
+            Text(
+              'Pengingat',
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Notifikasi dikirim 24 jam dan 2 jam sebelumnya.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Card(
+              child: Column(
+                children: [
+                  if (_loadingReminderPreferences)
+                    const LinearProgressIndicator(),
+                  if (_reminderPreferencesError != null)
+                    Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text(
+                        _reminderPreferencesError!,
+                        style: TextStyle(color: theme.colorScheme.error),
+                      ),
+                    ),
+                  SwitchListTile(
+                    secondary: const Icon(Icons.event_outlined),
+                    title: const Text('Pengingat jadwal'),
+                    subtitle: const Text('Sebelum jadwal dimulai'),
+                    value: _reminderPreferences.scheduleRemindersEnabled,
+                    onChanged:
+                        _loadingReminderPreferences ||
+                            _updatingReminderPreferences
+                        ? null
+                        : (enabled) => _updateReminderPreference(
+                            scheduleRemindersEnabled: enabled,
+                            taskRemindersEnabled:
+                                _reminderPreferences.taskRemindersEnabled,
+                            enabling: enabled,
+                          ),
+                  ),
+                  const Divider(height: 1),
+                  SwitchListTile(
+                    secondary: const Icon(Icons.assignment_outlined),
+                    title: const Text('Pengingat deadline tugas'),
+                    subtitle: const Text('Sebelum deadline tugas'),
+                    value: _reminderPreferences.taskRemindersEnabled,
+                    onChanged:
+                        _loadingReminderPreferences ||
+                            _updatingReminderPreferences
+                        ? null
+                        : (enabled) => _updateReminderPreference(
+                            scheduleRemindersEnabled:
+                                _reminderPreferences.scheduleRemindersEnabled,
+                            taskRemindersEnabled: enabled,
+                            enabling: enabled,
+                          ),
                   ),
                 ],
               ),

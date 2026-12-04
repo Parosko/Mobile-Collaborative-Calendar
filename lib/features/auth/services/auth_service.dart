@@ -6,6 +6,7 @@ import '../../../core/database/cache_schema.dart';
 import '../../../core/database/local_database.dart';
 import '../../../core/database/supabase_service.dart';
 import '../../attendance/services/attendance_reminder_service.dart';
+import '../../notifications/services/event_reminder_service.dart';
 import '../models/user_profile.dart';
 
 class AuthActionResult {
@@ -112,11 +113,16 @@ class AuthService {
 
   // Logout & bersihkan cache lokal biar data akun lama tidak nyangkut
   Future<void> signOut() async {
-    Object? reminderError;
+    final reminderErrors = <Object>[];
     try {
       await AttendanceReminderService.instance.cancelAll();
     } catch (error) {
-      reminderError = error;
+      reminderErrors.add(error);
+    }
+    try {
+      await EventReminderService.instance.cancelAll();
+    } catch (error) {
+      reminderErrors.add(error);
     }
 
     try {
@@ -124,10 +130,10 @@ class AuthService {
     } finally {
       await LocalDatabase.instance.clearAllCache();
     }
-    if (reminderError != null) {
+    if (reminderErrors.isNotEmpty) {
       throw StateError(
-        'Sesi berhasil diakhiri, tetapi pengingat lokal gagal dibersihkan: '
-        '$reminderError',
+        'Sesi berhasil diakhiri, tetapi sebagian pengingat lokal gagal '
+        'dibersihkan: ${reminderErrors.join('; ')}',
       );
     }
   }
