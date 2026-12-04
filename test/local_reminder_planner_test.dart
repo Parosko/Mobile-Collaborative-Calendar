@@ -19,6 +19,12 @@ void main() {
       expect(reminders[1].scheduledAt, DateTime(2026, 6, 10, 8));
       expect(reminders[0].id, isNot(reminders[1].id));
       expect(
+        reminders.every(
+          (reminder) => reminder.id >= 0 && reminder.id <= 0x7fffffff,
+        ),
+        isTrue,
+      );
+      expect(
         reminders.every((reminder) => reminder.body.contains('Kalkulus')),
         isTrue,
       );

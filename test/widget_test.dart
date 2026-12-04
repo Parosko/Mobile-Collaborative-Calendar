@@ -28,6 +28,7 @@ import 'package:project_cc/features/groups/pages/group_detail_page.dart';
 import 'package:project_cc/features/groups/widgets/group_activity_tab.dart';
 import 'package:project_cc/features/groups/widgets/group_form_dialog.dart';
 import 'package:project_cc/features/groups/widgets/folder_groups_tab.dart';
+import 'package:project_cc/features/home/pages/home_page.dart';
 import 'package:project_cc/features/profile/widgets/profile_avatar.dart';
 import 'package:project_cc/features/tasks/models/group_task.dart';
 import 'package:project_cc/features/tasks/widgets/task_list_view.dart';
@@ -216,17 +217,55 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Kode Undangan'), findsOneWidget);
       expect(find.text('Buat Kode'), findsOneWidget);
-      expect(find.text('Pembaruan Grup'), findsOneWidget);
-      expect(
-        find.text('Perubahan jadwal dan tugas ditandai di tab Aktivitas.'),
-        findsOneWidget,
-      );
+      expect(find.byTooltip('Ubah Info Grup'), findsOneWidget);
+      expect(find.text('Notifikasi'), findsNothing);
+      expect(find.text('Pembaruan Grup'), findsNothing);
       expect(
         tester.widget<NavigationBar>(find.byType(NavigationBar)).labelBehavior,
         NavigationDestinationLabelBehavior.onlyShowSelected,
       );
     },
   );
+
+  testWidgets('HomePage shows Jadwalin welcome and semester folders', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const MaterialApp(home: HomePage()));
+    await tester.pumpAndSettle();
+
+    final title = tester.widget<Text>(find.text('Jadwalin'));
+    expect(title.style?.fontWeight, FontWeight.bold);
+    expect(find.text('Selamat datang,'), findsOneWidget);
+    expect(find.text('Folder Semester'), findsOneWidget);
+    expect(
+      find.text('Atur jadwal kuliahmu dengan lebih mudah.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('Group members cannot access owner-only settings', (
+    WidgetTester tester,
+  ) async {
+    const group = StudyGroup(
+      id: 'g-2',
+      name: 'Pemrograman Mobile',
+      createdBy: 'u-1',
+      myRole: 'member',
+    );
+
+    await tester.pumpWidget(
+      const MaterialApp(home: GroupDetailPage(group: group)),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.settings_outlined));
+    await tester.pumpAndSettle();
+
+    expect(find.byTooltip('Ubah Info Grup'), findsNothing);
+    expect(find.text('Buat Kode'), findsNothing);
+    expect(find.text('Hapus Grup untuk Semua Anggota'), findsNothing);
+    expect(find.text('Keluar dari Grup'), findsOneWidget);
+  });
 
   testWidgets('Attendance schedules can be filtered by group', (
     WidgetTester tester,

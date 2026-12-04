@@ -1018,24 +1018,6 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
                 ],
               ),
             ),
-          const SizedBox(height: 20),
-          Text(
-            'Notifikasi',
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 8),
-          const Card(
-            child: ListTile(
-              enabled: false,
-              leading: Icon(Icons.notifications_outlined),
-              title: Text('Pembaruan Grup'),
-              subtitle: Text(
-                'Perubahan jadwal dan tugas ditandai di tab Aktivitas.',
-              ),
-            ),
-          ),
           const SizedBox(height: 24),
           if (_group.isOwner)
             OutlinedButton.icon(

@@ -43,8 +43,8 @@ class EventReminderService {
 
   static final EventReminderService instance = EventReminderService._();
 
-  static const _notificationIdPrefix = 0x80000000;
-  static const _notificationIdMask = 0xC0000000;
+  static const _notificationIdPrefix = 0x20000000;
+  static const _notificationIdMask = 0x60000000;
   static const _daysToSchedule = 30;
   static const _maxScheduledIosEventReminders = 36;
   static const _maxScheduledAndroidEventReminders = 120;

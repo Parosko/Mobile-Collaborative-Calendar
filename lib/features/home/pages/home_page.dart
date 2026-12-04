@@ -2,12 +2,16 @@ import 'package:flutter/material.dart';
 
 import '../../attendance/services/attendance_reminder_service.dart';
 import '../../calendar/services/folder_calendar_service.dart';
+import '../../auth/models/user_profile.dart';
+import '../../auth/services/auth_service.dart';
+import '../../../core/database/supabase_service.dart';
 import '../../folders/models/semester_folder.dart';
 import '../../folders/pages/folder_detail_page.dart';
 import '../../folders/services/semester_folder_service.dart';
 import '../../folders/widgets/folder_name_dialog.dart';
 import '../../groups/services/group_activity_service.dart';
 import '../../profile/pages/profile_page.dart';
+import '../../profile/widgets/profile_avatar.dart';
 import '../../notifications/services/event_reminder_service.dart';
 
 // Beranda utama: daftar folder semester pribadi
@@ -20,11 +24,15 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   List<SemesterFolder> _folders = [];
+  UserProfile? _profile;
   Set<String> _unreadFolderIds = {};
+  int _unreadActivityGroupCount = 0;
+  int _unreadAttendanceScheduleCount = 0;
   bool _isLoading = true;
   bool _isSubmitting = false;
   int _folderBadgeGeneration = 0;
   String? _statusMessage;
+  String? _profileError;
   String? _reminderError;
   String? _folderBadgeError;
 
@@ -33,6 +41,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _loadFolders();
+    _loadProfile();
   }
 
   @override
@@ -98,6 +107,52 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _loadProfile() async {
+    if (!SupabaseService.isInitialized) return;
+
+    try {
+      final cached = await AuthService.instance.getCachedProfile();
+      if (mounted && cached != null) {
+        setState(() => _profile = cached);
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() => _profileError = 'Profil lokal gagal dimuat: $error');
+      }
+    }
+
+    try {
+      final remote = await AuthService.instance.fetchRemoteProfile();
+      if (!mounted) return;
+      setState(() {
+        _profile = remote ?? _profile;
+        _profileError = null;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _profileError = 'Profil gagal disegarkan: $error');
+    }
+  }
+
+  String get _displayName {
+    final profileName = _profile?.displayName.trim() ?? '';
+    if (profileName.isNotEmpty) return profileName;
+    if (!SupabaseService.isInitialized) return 'Pengguna';
+
+    final user = AuthService.instance.currentUser;
+    final metadataName = user?.userMetadata?['display_name'];
+    if (metadataName is String && metadataName.trim().isNotEmpty) {
+      return metadataName.trim();
+    }
+    final email = user?.email;
+    if (email != null && email.contains('@')) return email.split('@').first;
+    return 'Pengguna';
+  }
+
+  Future<void> _refreshHome() async {
+    await Future.wait([_loadFolders(), _loadProfile()]);
+  }
+
   Future<void> _refreshFolderNotificationBadges() async {
     final generation = ++_folderBadgeGeneration;
     final folders = List<SemesterFolder>.of(_folders);
@@ -105,6 +160,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       if (mounted) {
         setState(() {
           _unreadFolderIds = {};
+          _unreadActivityGroupCount = 0;
+          _unreadAttendanceScheduleCount = 0;
           _folderBadgeError = null;
         });
       }
@@ -159,6 +216,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       if (!mounted || generation != _folderBadgeGeneration) return;
       setState(() {
         _unreadFolderIds = unreadFolderIds;
+        _unreadActivityGroupCount = unreadGroupIds.length;
+        _unreadAttendanceScheduleCount = unreadScheduleIds.length;
         _folderBadgeError = null;
       });
     } catch (error) {
@@ -287,10 +346,155 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
   }
 
-  void _openProfile() {
-    Navigator.of(
+  Future<void> _openProfile() async {
+    await Navigator.of(
       context,
     ).push(MaterialPageRoute<void>(builder: (_) => const ProfilePage()));
+    if (mounted) await _loadProfile();
+  }
+
+  bool get _hasWelcomeUpdates =>
+      _folderBadgeError == null &&
+      (_unreadActivityGroupCount > 0 || _unreadAttendanceScheduleCount > 0);
+
+  String get _welcomeSubtitle {
+    final hasGroupActivity = _unreadActivityGroupCount > 0;
+    final hasAttendanceReminders = _unreadAttendanceScheduleCount > 0;
+
+    if (_folderBadgeError != null ||
+        (!hasGroupActivity && !hasAttendanceReminders)) {
+      return 'Atur jadwal kuliahmu dengan lebih mudah.';
+    }
+
+    final groupActivity = hasGroupActivity
+        ? 'aktivitas baru di $_unreadActivityGroupCount grup'
+        : '';
+    final attendanceReminders = hasAttendanceReminders
+        ? 'pengingat kehadiran di $_unreadAttendanceScheduleCount jadwal'
+        : '';
+    final updates = hasGroupActivity && hasAttendanceReminders
+        ? '$groupActivity dan $attendanceReminders'
+        : groupActivity + attendanceReminders;
+
+    return 'Ada $updates. Ketuk untuk melihat folder terkait.';
+  }
+
+  Future<void> _openUnreadFolder() async {
+    if (!_hasWelcomeUpdates) return;
+
+    for (final folder in _folders) {
+      if (_unreadFolderIds.contains(folder.id)) {
+        await _openFolder(folder);
+        return;
+      }
+    }
+  }
+
+  Widget _buildWelcomeCard(ThemeData theme) {
+    return Card(
+      margin: EdgeInsets.zero,
+      color: theme.colorScheme.primaryContainer,
+      elevation: 0,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: _hasWelcomeUpdates ? _openUnreadFolder : null,
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Row(
+            children: [
+              ProfileAvatar(
+                avatarPath: _profile?.avatarUrl,
+                displayName: _displayName,
+                radius: 28,
+                backgroundColor: theme.colorScheme.surface,
+                foregroundColor: theme.colorScheme.onSurface,
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Selamat datang,',
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: theme.colorScheme.onPrimaryContainer,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _displayName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        color: theme.colorScheme.onPrimaryContainer,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      _welcomeSubtitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onPrimaryContainer,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Icon(
+                _hasWelcomeUpdates
+                    ? Icons.arrow_forward_rounded
+                    : Icons.waving_hand_rounded,
+                color: theme.colorScheme.primary,
+                size: 24,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEmptyFoldersState(ThemeData theme) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
+        child: Column(
+          children: [
+            Icon(
+              Icons.folder_open_rounded,
+              size: 52,
+              color: theme.colorScheme.primary,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Belum Ada Folder Semester',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Buat folder untuk mulai mengelompokkan grup akademikmu.',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 18),
+            FilledButton.icon(
+              onPressed: _isSubmitting ? null : _showCreateFolderDialog,
+              icon: const Icon(Icons.add),
+              label: const Text('Buat Folder Pertama'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -299,12 +503,26 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Folder Semester'),
+        title: Text(
+          'Jadwalin',
+          style: theme.textTheme.titleLarge?.copyWith(
+            fontWeight: FontWeight.bold,
+          ),
+        ),
         actions: [
-          IconButton(
-            tooltip: 'Profil',
-            onPressed: _openProfile,
-            icon: const Icon(Icons.account_circle_outlined),
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: IconButton(
+              tooltip: 'Profil',
+              onPressed: _openProfile,
+              icon: ProfileAvatar(
+                avatarPath: _profile?.avatarUrl,
+                displayName: _displayName,
+                radius: 18,
+                backgroundColor: theme.colorScheme.surfaceContainerHighest,
+                foregroundColor: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
           ),
         ],
       ),
@@ -344,97 +562,106 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             ),
           Expanded(
             child: RefreshIndicator(
-              onRefresh: _loadFolders,
-              child: _folders.isEmpty && !_isLoading
-                  ? ListView(
-                      padding: const EdgeInsets.all(24),
-                      children: [
-                        const SizedBox(height: 80),
+              onRefresh: _refreshHome,
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+                children: [
+                  _buildWelcomeCard(theme),
+                  if (_profileError != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      _profileError!,
+                      style: TextStyle(color: theme.colorScheme.error),
+                    ),
+                  ],
+                  const SizedBox(height: 24),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Folder Semester',
+                              style: theme.textTheme.titleLarge?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              _folders.isEmpty
+                                  ? 'Kelompokkan grup akademikmu di sini'
+                                  : '${_folders.length} folder semester',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (_folders.isNotEmpty)
                         Icon(
-                          Icons.folder_open_outlined,
-                          size: 64,
+                          Icons.folder_copy_outlined,
                           color: theme.colorScheme.primary,
                         ),
-                        const SizedBox(height: 16),
-                        Text(
-                          'Belum Ada Folder Semester',
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w600,
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  if (_folders.isEmpty && !_isLoading)
+                    _buildEmptyFoldersState(theme)
+                  else
+                    for (final folder in _folders) ...[
+                      Card(
+                        clipBehavior: Clip.antiAlias,
+                        child: ListTile(
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 4,
                           ),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          'Buat folder utama seperti untuk mengelompokkan grup akademikmu.',
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                        const SizedBox(height: 20),
-                        Center(
-                          child: FilledButton.icon(
-                            onPressed: _isSubmitting
-                                ? null
-                                : _showCreateFolderDialog,
-                            icon: const Icon(Icons.add),
-                            label: const Text('Buat Folder Pertama'),
-                          ),
-                        ),
-                      ],
-                    )
-                  : ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
-                      itemCount: _folders.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 10),
-                      itemBuilder: (context, index) {
-                        final folder = _folders[index];
-                        return Card(
-                          child: ListTile(
-                            leading: Badge(
-                              isLabelVisible: _unreadFolderIds.contains(
-                                folder.id,
-                              ),
-                              backgroundColor: Colors.red,
-                              smallSize: 9,
-                              child: CircleAvatar(
-                                backgroundColor:
-                                    theme.colorScheme.primaryContainer,
-                                child: Icon(
-                                  Icons.folder_outlined,
-                                  color: theme.colorScheme.onPrimaryContainer,
-                                ),
+                          leading: Badge(
+                            isLabelVisible: _unreadFolderIds.contains(
+                              folder.id,
+                            ),
+                            backgroundColor: theme.colorScheme.error,
+                            smallSize: 9,
+                            child: CircleAvatar(
+                              backgroundColor:
+                                  theme.colorScheme.primaryContainer,
+                              child: Icon(
+                                Icons.folder_rounded,
+                                color: theme.colorScheme.onPrimaryContainer,
                               ),
                             ),
-                            title: Text(
-                              folder.name,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            subtitle: const Text('Ketuk untuk membuka folder'),
-                            onTap: () => _openFolder(folder),
-                            trailing: PopupMenuButton<String>(
-                              enabled: !_isSubmitting,
-                              onSelected: (value) {
-                                if (value == 'rename') _renameFolder(folder);
-                                if (value == 'delete') _deleteFolder(folder);
-                              },
-                              itemBuilder: (context) => const [
-                                PopupMenuItem(
-                                  value: 'rename',
-                                  child: Text('Ubah Nama'),
-                                ),
-                                PopupMenuItem(
-                                  value: 'delete',
-                                  child: Text('Hapus'),
-                                ),
-                              ],
-                            ),
                           ),
-                        );
-                      },
-                    ),
+                          title: Text(
+                            folder.name,
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                          subtitle: const Text('Ketuk untuk membuka folder'),
+                          onTap: () => _openFolder(folder),
+                          trailing: PopupMenuButton<String>(
+                            enabled: !_isSubmitting,
+                            onSelected: (value) {
+                              if (value == 'rename') _renameFolder(folder);
+                              if (value == 'delete') _deleteFolder(folder);
+                            },
+                            itemBuilder: (context) => const [
+                              PopupMenuItem(
+                                value: 'rename',
+                                child: Text('Ubah Nama'),
+                              ),
+                              PopupMenuItem(
+                                value: 'delete',
+                                child: Text('Hapus'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                ],
+              ),
             ),
           ),
         ],

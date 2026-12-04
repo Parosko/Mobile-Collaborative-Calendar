@@ -15,8 +15,8 @@ class LocalReminderCandidate {
 class LocalReminderPlanner {
   LocalReminderPlanner._();
 
-  static const _notificationIdPrefix = 0x80000000;
-  static const _notificationIdMask = 0x3fffffff;
+  static const _notificationIdPrefix = 0x20000000;
+  static const _notificationIdMask = 0x1fffffff;
   static const reminderOffsetsMinutes = [24 * 60, 2 * 60];
 
   static List<LocalReminderCandidate> forSchedule({
