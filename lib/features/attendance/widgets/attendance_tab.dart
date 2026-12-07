@@ -12,8 +12,6 @@ import '../../notifications/services/event_reminder_service.dart';
 import '../services/attendance_service.dart';
 import '../pages/attendance_archive_page.dart';
 
-enum _AttendanceScheduleAction { disable }
-
 class AttendanceTab extends StatefulWidget {
   const AttendanceTab({
     super.key,
@@ -360,20 +358,29 @@ class _AttendanceTabState extends State<AttendanceTab> {
   }
 
   Widget _buildGroupFilter(Map<String, String> groupLabels) {
+    final theme = Theme.of(context);
     final groupIds = groupLabels.keys.toList()
       ..sort(
         (left, right) => groupLabels[left]!.compareTo(groupLabels[right]!),
       );
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.only(bottom: 12),
       child: DropdownButtonFormField<String?>(
         key: const ValueKey('attendance-group-filter'),
         initialValue: _selectedGroupId,
         isExpanded: true,
-        decoration: const InputDecoration(
+        decoration: InputDecoration(
           labelText: 'Filter grup',
-          prefixIcon: Icon(Icons.filter_list),
-          border: OutlineInputBorder(),
+          prefixIcon: const Icon(Icons.filter_list),
+          filled: true,
+          fillColor: theme.colorScheme.surfaceContainerLowest,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: 12,
+          ),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
         ),
         items: [
           const DropdownMenuItem<String?>(
@@ -400,12 +407,35 @@ class _AttendanceTabState extends State<AttendanceTab> {
     List<GroupSchedule> schedules,
     Map<String, String> groupLabels,
   ) {
+    final theme = Theme.of(context);
     return Card(
-      margin: const EdgeInsets.only(top: 8),
+      elevation: 0,
+      color: theme.colorScheme.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(
+          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.6),
+        ),
+      ),
+      margin: const EdgeInsets.only(top: 12),
       child: ListTile(
         key: const ValueKey('attendance-archive-button'),
-        leading: const Icon(Icons.archive_outlined),
-        title: Text('Arsip (${schedules.length})'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        leading: Container(
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: theme.colorScheme.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Icon(
+            Icons.archive_outlined,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+        title: Text(
+          'Arsip (${schedules.length})',
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
         subtitle: const Text('Kelola jadwal nonaktif'),
         trailing: const Icon(Icons.chevron_right),
         onTap: _isSubmitting
@@ -424,20 +454,47 @@ class _AttendanceTabState extends State<AttendanceTab> {
   ) {
     final theme = Theme.of(context);
     return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      child: ExpansionTile(
-        key: ValueKey<String>('attendance-group-$groupId'),
-        initiallyExpanded: initiallyExpanded,
-        leading: Icon(Icons.groups_outlined, color: theme.colorScheme.primary),
-        title: Text(groupName),
-        subtitle: Text('${schedules.length} jadwal aktif'),
-        children: [
-          for (var index = 0; index < schedules.length; index++) ...[
-            if (index > 0) const Divider(height: 1, indent: 16, endIndent: 16),
-            _buildScheduleCard(context, schedules[index], inGroup: true),
+      elevation: 0,
+      color: theme.colorScheme.surface,
+      margin: const EdgeInsets.only(bottom: 16),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: theme.colorScheme.outlineVariant),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Theme(
+        data: theme.copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          key: ValueKey<String>('attendance-group-$groupId'),
+          initiallyExpanded: initiallyExpanded,
+          tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          childrenPadding: EdgeInsets.zero,
+          leading: Icon(
+            Icons.groups_outlined,
+            color: theme.colorScheme.primary,
+          ),
+          title: Text(
+            groupName,
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+            overflow: TextOverflow.ellipsis,
+          ),
+          subtitle: Text(
+            '${schedules.length} jadwal',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          children: [
+            Divider(height: 1, color: theme.colorScheme.outlineVariant),
+            for (var index = 0; index < schedules.length; index++) ...[
+              if (index > 0)
+                Divider(height: 1, color: theme.colorScheme.outlineVariant),
+              _buildScheduleCard(context, schedules[index], inGroup: true),
+            ],
           ],
-          const SizedBox(height: 8),
-        ],
+        ),
       ),
     );
   }
@@ -533,35 +590,32 @@ class _AttendanceTabState extends State<AttendanceTab> {
               ),
             ),
           if (widget.schedules.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 32),
-              child: Text(
-                'Tambahkan jadwal ke grup di folder ini untuk mengatur pencatatan kehadiran.',
-                textAlign: TextAlign.center,
-              ),
+            _buildEmptyState(
+              context,
+              icon: Icons.fact_check_outlined,
+              message:
+                  'Tambahkan jadwal ke grup di folder ini untuk mengatur pencatatan kehadiran.',
             )
           else ...[
             if (groupLabels.length > 1) _buildGroupFilter(groupLabels),
             if (selectedGroupId != null)
               if (visibleActiveSchedules[selectedGroupId] == null ||
                   visibleActiveSchedules[selectedGroupId]!.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 32),
-                  child: Text(
-                    'Tidak ada pencatatan aktif di grup ini. Jadwal nonaktif ada di arsip.',
-                    textAlign: TextAlign.center,
-                  ),
+                _buildEmptyState(
+                  context,
+                  icon: Icons.event_busy_outlined,
+                  message:
+                      'Tidak ada pencatatan aktif di grup ini. Jadwal nonaktif ada di arsip.',
                 )
               else
                 for (final schedule in visibleActiveSchedules[selectedGroupId]!)
                   _buildScheduleCard(context, schedule)
             else if (activeSchedules.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 32),
-                child: Text(
-                  'Belum ada pencatatan aktif. Buka arsip untuk mengaktifkan jadwal.',
-                  textAlign: TextAlign.center,
-                ),
+              _buildEmptyState(
+                context,
+                icon: Icons.archive_outlined,
+                message:
+                    'Belum ada pencatatan aktif. Buka arsip untuk mengaktifkan jadwal.',
               )
             else
               for (final groupId in groupIds)
@@ -580,6 +634,38 @@ class _AttendanceTabState extends State<AttendanceTab> {
     );
   }
 
+  Widget _buildEmptyState(
+    BuildContext context, {
+    required IconData icon,
+    required String message,
+  }) {
+    final theme = Theme.of(context);
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
+        ),
+      ),
+      child: Column(
+        children: [
+          Icon(icon, size: 36, color: theme.colorScheme.onSurfaceVariant),
+          const SizedBox(height: 12),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildScheduleCard(
     BuildContext context,
     GroupSchedule schedule, {
@@ -592,67 +678,138 @@ class _AttendanceTabState extends State<AttendanceTab> {
     final recentOccurrences = setting == null
         ? const <CalendarEvent>[]
         : _recentOccurrences(schedule);
+    final pendingCount = summary?.pending ?? 0;
 
     final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        ListTile(
-          title: Text(
-            schedule.title,
-            style: const TextStyle(fontWeight: FontWeight.w600),
-          ),
-          subtitle: const Text('Pencatatan aktif · pengingat otomatis'),
-          leading: Icon(
-            Icons.fact_check_outlined,
-            color: theme.colorScheme.primary,
-          ),
-          trailing: PopupMenuButton<_AttendanceScheduleAction>(
-            key: ValueKey('attendance-actions-${schedule.id}'),
-            enabled: !_isSubmitting,
-            tooltip: 'Tindakan jadwal',
-            onSelected: (action) {
-              switch (action) {
-                case _AttendanceScheduleAction.disable:
-                  _toggleTracking(schedule, false);
-              }
-            },
-            itemBuilder: (context) => const [
-              PopupMenuItem<_AttendanceScheduleAction>(
-                value: _AttendanceScheduleAction.disable,
-                child: Row(
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 8, 8),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(Icons.pause_circle_outline),
-                    SizedBox(width: 12),
-                    Text('Matikan pencatatan'),
+                    Text(
+                      schedule.title,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    if (summary != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        pendingCount > 0
+                            ? '$pendingCount belum dicatat · ${summary.totalRecorded} tercatat'
+                            : '${summary.totalRecorded} tercatat',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: pendingCount > 0
+                              ? theme.colorScheme.primary
+                              : theme.colorScheme.onSurfaceVariant,
+                          fontWeight: pendingCount > 0
+                              ? FontWeight.w600
+                              : FontWeight.normal,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
+              ),
+              TextButton(
+                key: ValueKey('attendance-actions-${schedule.id}'),
+                onPressed: _isSubmitting
+                    ? null
+                    : () => _toggleTracking(schedule, false),
+                style: TextButton.styleFrom(
+                  foregroundColor: theme.colorScheme.onSurfaceVariant,
+                ),
+                child: const Text('Matikan'),
               ),
             ],
           ),
         ),
+        if (summary != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+            child: Row(
+              children: [
+                _buildStatColumn(
+                  context,
+                  label: 'Hadir',
+                  count: summary.present,
+                  color: Colors.green.shade700,
+                ),
+                _buildStatDivider(context),
+                _buildStatColumn(
+                  context,
+                  label: 'Izin',
+                  count: summary.permission,
+                  color: theme.colorScheme.tertiary,
+                ),
+                _buildStatDivider(context),
+                _buildStatColumn(
+                  context,
+                  label: 'Sakit',
+                  count: summary.sick,
+                  color: Colors.orange.shade800,
+                ),
+                _buildStatDivider(context),
+                _buildStatColumn(
+                  context,
+                  label: 'Alpa',
+                  count: summary.absent,
+                  color: theme.colorScheme.error,
+                ),
+              ],
+            ),
+          ),
         if (summary != null && setting != null) ...[
-          const Divider(height: 1),
-          ExpansionTile(
-            key: ValueKey<String>('attendance-${schedule.id}'),
-            title: Text(
-              '${summary.totalRecorded} tercatat · ${summary.pending} belum dicatat',
-              style: theme.textTheme.bodyMedium,
+          Divider(
+            height: 1,
+            color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
+          ),
+          Theme(
+            data: theme.copyWith(dividerColor: Colors.transparent),
+            child: ExpansionTile(
+              key: ValueKey<String>('attendance-${schedule.id}'),
+              tilePadding: const EdgeInsets.symmetric(horizontal: 16),
+              title: Text(
+                enabled
+                    ? 'Riwayat & catat pertemuan'
+                    : 'Pencatatan nonaktif · riwayat tersimpan',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              children: [
+                if (recentOccurrences.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(16, 4, 16, 16),
+                    child: Text('Belum ada pertemuan yang perlu dicatat.'),
+                  )
+                else
+                  for (var index = 0; index < recentOccurrences.length; index++) ...[
+                    if (index > 0)
+                      Divider(
+                        height: 1,
+                        indent: 16,
+                        endIndent: 16,
+                        color: theme.colorScheme.outlineVariant.withValues(
+                          alpha: 0.4,
+                        ),
+                      ),
+                    _buildOccurrenceRow(
+                      context,
+                      setting,
+                      recentOccurrences[index],
+                    ),
+                  ],
+                const SizedBox(height: 4),
+              ],
             ),
-            subtitle: Text(
-              enabled
-                  ? 'Hadir ${summary.present} · Izin ${summary.permission} · '
-                        'Sakit ${summary.sick} · Alpa ${summary.absent}'
-                  : 'Pencatatan nonaktif · riwayat tetap tersimpan',
-            ),
-            children: [
-              if (recentOccurrences.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(16),
-                  child: Text('Belum ada pertemuan yang perlu dicatat.'),
-                )
-              else
-                for (final event in recentOccurrences)
-                  _buildOccurrenceRow(context, setting, event),
-            ],
           ),
         ],
       ],
@@ -662,7 +819,54 @@ class _AttendanceTabState extends State<AttendanceTab> {
       return content;
     }
 
-    return Card(margin: const EdgeInsets.only(bottom: 8), child: content);
+    return Card(
+      elevation: 0,
+      color: theme.colorScheme.surface,
+      margin: const EdgeInsets.only(bottom: 12),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: theme.colorScheme.outlineVariant),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: content,
+    );
+  }
+
+  Widget _buildStatColumn(
+    BuildContext context, {
+    required String label,
+    required int count,
+    required Color color,
+  }) {
+    final theme = Theme.of(context);
+    return Expanded(
+      child: Column(
+        children: [
+          Text(
+            '$count',
+            style: theme.textTheme.titleMedium?.copyWith(
+              color: color,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            label,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStatDivider(BuildContext context) {
+    return Container(
+      width: 1,
+      height: 28,
+      color: Theme.of(context).colorScheme.outlineVariant.withValues(alpha: 0.5),
+    );
   }
 
   Widget _buildOccurrenceRow(
@@ -670,11 +874,18 @@ class _AttendanceTabState extends State<AttendanceTab> {
     CourseAttendanceSetting setting,
     CalendarEvent event,
   ) {
+    final theme = Theme.of(context);
     final date = _dateOnly(event.date);
     final record = _records[setting.id]?[date];
     return ListTile(
       dense: true,
-      title: Text(DateFormat('EEEE, d MMMM y', 'id_ID').format(event.date)),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+      title: Text(
+        DateFormat('EEEE, d MMMM y', 'id_ID').format(event.date),
+        style: theme.textTheme.bodyMedium?.copyWith(
+          fontWeight: FontWeight.w500,
+        ),
+      ),
       subtitle: Text('${event.startTime}–${event.endTime}'),
       trailing: TextButton(
         onPressed: _isSubmitting
@@ -684,7 +895,7 @@ class _AttendanceTabState extends State<AttendanceTab> {
           record?.status.label ?? 'Catat',
           style: TextStyle(
             color: record == null
-                ? Theme.of(context).colorScheme.primary
+                ? theme.colorScheme.primary
                 : _statusColor(context, record.status),
             fontWeight: FontWeight.w600,
           ),

@@ -43,6 +43,7 @@ class ScheduleRevision {
       dayOfWeek: dayOfWeek,
       startTime: startTime,
       endTime: endTime,
+      location: location,
     );
   }
 
@@ -64,7 +65,7 @@ class ScheduleRevision {
       location: map['location'] as String?,
       daysOfWeek: daysOfWeek,
       isRecurring: _parseBool(map['is_recurring'], fallback: true),
-      dayTimes: _parseDayTimes(map['day_times']),
+      dayTimes: GroupSchedule.parseDayTimes(map['day_times']),
       startTime: _normalizeTime((map['start_time'] as String?) ?? '00:00'),
       endTime: _normalizeTime((map['end_time'] as String?) ?? '00:00'),
       endsOn: _parseDateOnly(map['ends_on']),
@@ -87,29 +88,6 @@ class ScheduleRevision {
       days.add(item.toInt());
     }
     return days.toList();
-  }
-
-  static List<ScheduleDayTime> _parseDayTimes(Object? raw) {
-    if (raw == null) return const [];
-    final decoded = raw is String ? jsonDecode(raw) : raw;
-    if (decoded is! List) {
-      throw const FormatException('Nilai day_times harus berupa daftar.');
-    }
-    return decoded.map((entry) {
-      if (entry is! Map) {
-        throw const FormatException('Data waktu jadwal per hari tidak valid.');
-      }
-      final map = Map<String, dynamic>.from(entry);
-      final day = (map['day_of_week'] as num).toInt();
-      if (day < 0 || day > 6) {
-        throw FormatException('Hari jadwal tidak valid: $day');
-      }
-      return ScheduleDayTime(
-        dayOfWeek: day,
-        startTime: _normalizeTime(map['start_time'] as String),
-        endTime: _normalizeTime(map['end_time'] as String),
-      );
-    }).toList();
   }
 
   static bool _parseBool(Object? raw, {required bool fallback}) {

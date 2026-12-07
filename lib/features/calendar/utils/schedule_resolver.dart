@@ -86,7 +86,10 @@ class ScheduleResolver {
                   effectiveChange.newDescription ?? version.description,
               startTime: scheduleDayTime.startTime,
               endTime: scheduleDayTime.endTime,
-              location: effectiveChange.newLocation ?? version.location,
+              location:
+                  effectiveChange.newLocation ??
+                  scheduleDayTime.location ??
+                  version.location,
               isCancelled: true,
               note: effectiveChange.note,
               originalDate: effectiveChange.originalDate,
@@ -110,7 +113,10 @@ class ScheduleResolver {
             startTime:
                 effectiveChange.newStartTime ?? scheduleDayTime.startTime,
             endTime: effectiveChange.newEndTime ?? scheduleDayTime.endTime,
-            location: effectiveChange.newLocation ?? version.location,
+            location:
+                effectiveChange.newLocation ??
+                scheduleDayTime.location ??
+                version.location,
             isRescheduled: true,
             note: effectiveChange.note,
             originalDate: effectiveChange.originalDate,
@@ -128,7 +134,7 @@ class ScheduleResolver {
           description: version.description,
           startTime: scheduleDayTime.startTime,
           endTime: scheduleDayTime.endTime,
-          location: version.location,
+          location: scheduleDayTime.location ?? version.location,
         );
       }
     }
@@ -175,7 +181,8 @@ class ScheduleResolver {
         description: change.newDescription ?? version.description,
         startTime: change.newStartTime ?? originalDayTime.startTime,
         endTime: change.newEndTime ?? originalDayTime.endTime,
-        location: change.newLocation ?? version.location,
+        location:
+            change.newLocation ?? originalDayTime.location ?? version.location,
         isRescheduled: true,
         note: change.note,
         originalDate: change.originalDate,

@@ -5,11 +5,13 @@ class ScheduleDayTime {
     required this.dayOfWeek,
     required this.startTime,
     required this.endTime,
+    this.location,
   });
 
   final int dayOfWeek;
   final String startTime;
   final String endTime;
+  final String? location;
 }
 
 // Model tabel public.schedules
@@ -64,6 +66,7 @@ class GroupSchedule {
       dayOfWeek: dayOfWeek,
       startTime: startTime,
       endTime: endTime,
+      location: location,
     );
   }
 
@@ -84,7 +87,7 @@ class GroupSchedule {
       daysOfWeek: _parseDaysOfWeek(map['days_of_week'], dayOfWeek),
       isRecurring: _parseIsRecurring(map['is_recurring']),
       isPrivate: _parseIsPrivate(map['is_private']),
-      dayTimes: _parseDayTimes(map['day_times']),
+      dayTimes: parseDayTimes(map['day_times']),
       startTime: _normalizeTime((map['start_time'] as String?) ?? '00:00'),
       endTime: _normalizeTime((map['end_time'] as String?) ?? '00:00'),
       startsOn: _parseDateOnly(map['starts_on']) ?? DateTime.now(),
@@ -106,7 +109,7 @@ class GroupSchedule {
     return days.isEmpty ? [fallback] : days;
   }
 
-  static List<ScheduleDayTime> _parseDayTimes(Object? raw) {
+  static List<ScheduleDayTime> parseDayTimes(Object? raw) {
     if (raw == null) return const [];
     final decoded = raw is String ? jsonDecode(raw) : raw;
     if (decoded is! List) {
@@ -121,10 +124,14 @@ class GroupSchedule {
       if (dayOfWeek < 0 || dayOfWeek > 6) {
         throw FormatException('Hari jadwal tidak valid: $dayOfWeek');
       }
+      final rawLocation = (map['location'] as String?)?.trim();
       return ScheduleDayTime(
         dayOfWeek: dayOfWeek,
         startTime: _normalizeTime(map['start_time'] as String),
         endTime: _normalizeTime(map['end_time'] as String),
+        location: rawLocation == null || rawLocation.isEmpty
+            ? null
+            : rawLocation,
       );
     }).toList();
   }

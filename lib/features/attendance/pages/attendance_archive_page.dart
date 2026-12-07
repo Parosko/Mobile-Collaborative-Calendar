@@ -126,10 +126,9 @@ class _AttendanceArchivePageState extends State<AttendanceArchivePage> {
           leading: const Icon(Icons.event_busy_outlined),
           title: Text(entry.schedule.title),
           subtitle: Text(summaryText),
-          trailing: FilledButton.tonalIcon(
+          trailing: TextButton(
             onPressed: _isActivating ? null : () => _activate(entry),
-            icon: const Icon(Icons.play_arrow_rounded),
-            label: const Text('Aktifkan'),
+            child: const Text('Aktifkan'),
           ),
         ),
         if (entry.recentOccurrences.isNotEmpty)

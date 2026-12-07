@@ -80,7 +80,9 @@ class _ScheduleFormDialogState extends State<ScheduleFormDialog> {
   late final TextEditingController _locationController;
   final Set<int> _selectedDays = {};
   final Map<int, _DayTimeRange> _dayTimes = {};
+  final Map<int, TextEditingController> _dayLocationControllers = {};
   bool _isRecurring = true;
+  bool _useDifferentLocations = false;
   bool _isPrivate = false;
   late DateTime _startsOn;
   DateTime? _endsOn;
@@ -91,6 +93,9 @@ class _ScheduleFormDialogState extends State<ScheduleFormDialog> {
     _titleController.dispose();
     _descriptionController.dispose();
     _locationController.dispose();
+    for (final controller in _dayLocationControllers.values) {
+      controller.dispose();
+    }
     super.dispose();
   }
 
@@ -113,12 +118,25 @@ class _ScheduleFormDialogState extends State<ScheduleFormDialog> {
     final defaultEnd = _parseTime(schedule?.endTime ?? '10:00');
     for (final day in _weekdays) {
       _dayTimes[day.value] = (start: defaultStart, end: defaultEnd);
+      _dayLocationControllers[day.value] = TextEditingController();
     }
+    final hasPerDayLocations =
+        schedule != null &&
+        schedule.isRecurring &&
+        schedule.effectiveDaysOfWeek.length >= 2 &&
+        schedule.dayTimes.any(
+          (dayTime) =>
+              dayTime.location != null && dayTime.location!.trim().isNotEmpty,
+        );
+    _useDifferentLocations = hasPerDayLocations;
     for (final dayTime in schedule?.dayTimes ?? const <ScheduleDayTime>[]) {
       _dayTimes[dayTime.dayOfWeek] = (
         start: _parseTime(dayTime.startTime),
         end: _parseTime(dayTime.endTime),
       );
+      _dayLocationControllers[dayTime.dayOfWeek]?.text =
+          dayTime.location ??
+          (hasPerDayLocations ? (schedule.location ?? '') : '');
     }
 
     _selectedDays.addAll(
@@ -282,17 +300,26 @@ class _ScheduleFormDialogState extends State<ScheduleFormDialog> {
       }
     }
 
+    final usePerDayLocation =
+        _isRecurring && selectedDays.length >= 2 && _useDifferentLocations;
+
     Navigator.of(context).pop(
       ScheduleFormResult(
         title: _titleController.text.trim(),
         description: description.isEmpty ? null : description,
-        location: location.isEmpty ? null : location,
+        location: usePerDayLocation
+            ? null
+            : (location.isEmpty ? null : location),
         dayTimes: selectedDays.map((day) {
           final range = _dayTimes[day]!;
+          final dayLocation = usePerDayLocation
+              ? _dayLocationControllers[day]!.text.trim()
+              : '';
           return ScheduleDayTime(
             dayOfWeek: day,
             startTime: _formatTime(range.start),
             endTime: _formatTime(range.end),
+            location: dayLocation.isEmpty ? null : dayLocation,
           );
         }).toList(),
         isRecurring: _isRecurring,
@@ -424,15 +451,60 @@ class _ScheduleFormDialogState extends State<ScheduleFormDialog> {
                     : null,
               ),
               const SizedBox(height: 8),
-              TextFormField(
-                controller: _locationController,
-                textCapitalization: TextCapitalization.sentences,
-                decoration: const InputDecoration(
-                  labelText: 'Lokasi (opsional)',
-                  border: OutlineInputBorder(),
+              if (_isRecurring && _selectedDays.length >= 2) ...[
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: const Text('Lokasi berbeda per hari'),
+                  subtitle: const Text(
+                    'Atur lokasi berbeda untuk tiap hari yang dipilih.',
+                  ),
+                  value: _useDifferentLocations,
+                  onChanged: (value) {
+                    setState(() {
+                      _useDifferentLocations = value ?? false;
+                      if (_useDifferentLocations) {
+                        final sharedLocation = _locationController.text.trim();
+                        if (sharedLocation.isNotEmpty) {
+                          for (final day in _selectedDays) {
+                            final controller = _dayLocationControllers[day]!;
+                            if (controller.text.trim().isEmpty) {
+                              controller.text = sharedLocation;
+                            }
+                          }
+                        }
+                      }
+                    });
+                  },
                 ),
-              ),
-              const SizedBox(height: 12),
+                const SizedBox(height: 8),
+              ],
+              if (_isRecurring &&
+                  _selectedDays.length >= 2 &&
+                  _useDifferentLocations) ...[
+                for (final day in _weekdays)
+                  if (_selectedDays.contains(day.value)) ...[
+                    TextFormField(
+                      controller: _dayLocationControllers[day.value],
+                      textCapitalization: TextCapitalization.sentences,
+                      decoration: InputDecoration(
+                        labelText: 'Lokasi ${day.label} (opsional)',
+                        border: const OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+              ] else ...[
+                TextFormField(
+                  controller: _locationController,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(
+                    labelText: 'Lokasi (opsional)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
               TextFormField(
                 controller: _descriptionController,
                 textCapitalization: TextCapitalization.sentences,

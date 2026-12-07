@@ -21,6 +21,7 @@ class _ProfilePageState extends State<ProfilePage> {
   bool _loadingProfile = true;
   bool _signingOut = false;
   bool _updatingAvatar = false;
+  bool _updatingDisplayName = false;
   bool _loadingReminderPreferences = true;
   bool _updatingReminderPreferences = false;
   ReminderPreferences _reminderPreferences = const ReminderPreferences();
@@ -243,6 +244,34 @@ class _ProfilePageState extends State<ProfilePage> {
     }
   }
 
+  Future<void> _editDisplayName(String currentName) async {
+    if (_updatingDisplayName) return;
+    final newName = await showDialog<String>(
+      context: context,
+      builder: (_) => _EditUsernameDialog(initialName: currentName),
+    );
+    if (newName == null || !mounted || newName.trim() == currentName.trim()) {
+      return;
+    }
+
+    setState(() => _updatingDisplayName = true);
+    try {
+      final updated = await AuthService.instance.updateDisplayName(newName);
+      if (!mounted) return;
+      setState(() => _profile = updated);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Username berhasil diperbarui.')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Gagal memperbarui username: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _updatingDisplayName = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -353,6 +382,16 @@ class _ProfilePageState extends State<ProfilePage> {
                     leading: const Icon(Icons.person_outline),
                     title: const Text('Username'),
                     subtitle: Text(displayName),
+                    trailing: _updatingDisplayName
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.edit_outlined),
+                    onTap: _updatingDisplayName
+                        ? null
+                        : () => _editDisplayName(displayName),
                   ),
                   const Divider(height: 1),
                   ListTile(
@@ -442,6 +481,70 @@ class _ProfilePageState extends State<ProfilePage> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _EditUsernameDialog extends StatefulWidget {
+  const _EditUsernameDialog({required this.initialName});
+
+  final String initialName;
+
+  @override
+  State<_EditUsernameDialog> createState() => _EditUsernameDialogState();
+}
+
+class _EditUsernameDialogState extends State<_EditUsernameDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialName);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    if (!_formKey.currentState!.validate()) return;
+    Navigator.of(context).pop(_controller.text.trim());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Ubah Username'),
+      content: Form(
+        key: _formKey,
+        child: TextFormField(
+          controller: _controller,
+          autofocus: true,
+          textInputAction: TextInputAction.done,
+          onFieldSubmitted: (_) => _submit(),
+          decoration: const InputDecoration(
+            labelText: 'Username',
+            border: OutlineInputBorder(),
+          ),
+          validator: (value) {
+            final text = value?.trim() ?? '';
+            if (text.isEmpty) return 'Username wajib diisi';
+            if (text.length < 3) return 'Username minimal 3 karakter';
+            return null;
+          },
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Batal'),
+        ),
+        FilledButton(onPressed: _submit, child: const Text('Simpan')),
+      ],
     );
   }
 }

@@ -632,6 +632,11 @@ class GroupService {
       throw ArgumentError('Setiap hari hanya boleh memiliki satu waktu.');
     }
 
+    String? cleanOptional(String? value) {
+      final trimmed = value?.trim();
+      return trimmed == null || trimmed.isEmpty ? null : trimmed;
+    }
+
     final normalizedDayTimes =
         requestedDays
             .map(
@@ -639,6 +644,7 @@ class GroupService {
                 dayOfWeek: day.dayOfWeek,
                 startTime: _normalizeScheduleTime(day.startTime),
                 endTime: _normalizeScheduleTime(day.endTime),
+                location: cleanOptional(day.location),
               ),
             )
             .toList()
@@ -660,11 +666,6 @@ class GroupService {
     if (endDate != null && endDate.isBefore(startDate)) {
       throw ArgumentError('Tanggal akhir tidak boleh sebelum tanggal mulai.');
     }
-    String? cleanOptional(String? value) {
-      final trimmed = value?.trim();
-      return trimmed == null || trimmed.isEmpty ? null : trimmed;
-    }
-
     final firstDayTime = normalizedDayTimes.first;
     return {
       'title': cleanTitle,
@@ -678,6 +679,7 @@ class GroupService {
             'day_of_week': day.dayOfWeek,
             'start_time': day.startTime,
             'end_time': day.endTime,
+            if (day.location != null) 'location': day.location,
           },
       ],
       'is_recurring': isRecurring,

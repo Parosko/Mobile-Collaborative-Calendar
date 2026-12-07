@@ -188,6 +188,43 @@ class AuthService {
     return _client.storage.from(_avatarBucket).createSignedUrl(path, 3600);
   }
 
+  Future<UserProfile> updateDisplayName(String displayName) async {
+    final trimmed = displayName.trim();
+    if (trimmed.isEmpty) {
+      throw ArgumentError('Username wajib diisi.');
+    }
+    if (trimmed.length < 3) {
+      throw ArgumentError('Username minimal 3 karakter.');
+    }
+
+    final user = currentUser;
+    if (user == null) {
+      throw StateError('Sesi login tidak ditemukan. Silakan login ulang.');
+    }
+
+    final row = await _client
+        .from('profiles')
+        .update({
+          'display_name': trimmed,
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        })
+        .eq('id', user.id)
+        .select('id, display_name, avatar_url, created_at, updated_at')
+        .single();
+
+    try {
+      await _client.auth.updateUser(
+        UserAttributes(data: {'display_name': trimmed}),
+      );
+    } catch (_) {
+      // Abaikan kegagalan sinkronisasi metadata auth jika tabel profiles sudah tersimpan.
+    }
+
+    final profile = UserProfile.fromMap(row, email: user.email);
+    await _saveProfileToCache(profile);
+    return profile;
+  }
+
   Future<AvatarUploadResult> uploadAvatar(Uint8List imageBytes) async {
     final user = currentUser;
     if (user == null) {

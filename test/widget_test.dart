@@ -18,6 +18,7 @@ import 'package:project_cc/features/calendar/models/schedule_revision.dart';
 import 'package:project_cc/features/calendar/utils/schedule_resolver.dart';
 import 'package:project_cc/features/calendar/widgets/schedule_calendar_view.dart';
 import 'package:project_cc/features/calendar/widgets/schedule_form_dialog.dart';
+import 'package:project_cc/features/calendar/widgets/schedule_occurrence_form_dialog.dart';
 import 'package:project_cc/features/folders/models/semester_folder.dart';
 import 'package:project_cc/features/folders/pages/folder_detail_page.dart';
 import 'package:project_cc/features/folders/widgets/folder_name_dialog.dart';
@@ -933,6 +934,118 @@ void main() {
     expect(find.text('15:00'), findsOneWidget);
   });
 
+  testWidgets('ScheduleFormDialog supports different locations per weekday', (
+    WidgetTester tester,
+  ) async {
+    ScheduleFormResult? result;
+    final schedule = GroupSchedule(
+      id: 's-loc',
+      groupId: 'g-1',
+      title: 'Praktikum',
+      dayOfWeek: 1,
+      daysOfWeek: [1, 3],
+      dayTimes: const [
+        ScheduleDayTime(
+          dayOfWeek: 1,
+          startTime: '08:00',
+          endTime: '10:00',
+          location: 'Gedung A',
+        ),
+        ScheduleDayTime(
+          dayOfWeek: 3,
+          startTime: '13:00',
+          endTime: '15:00',
+          location: 'Gedung B',
+        ),
+      ],
+      startTime: '08:00',
+      endTime: '10:00',
+      startsOn: DateTime(2026, 12, 7),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: ElevatedButton(
+                onPressed: () async {
+                  result = await ScheduleFormDialog.show(
+                    context,
+                    initialSchedule: schedule,
+                  );
+                },
+                child: const Text('Ubah Jadwal'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Ubah Jadwal'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Lokasi berbeda per hari'), findsOneWidget);
+    expect(find.text('Lokasi Senin (opsional)'), findsOneWidget);
+    expect(find.text('Lokasi Rabu (opsional)'), findsOneWidget);
+    expect(find.text('Gedung A'), findsOneWidget);
+    expect(find.text('Gedung B'), findsOneWidget);
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Lokasi Rabu (opsional)'),
+      'Gedung C',
+    );
+    await tester.tap(find.text('Simpan'));
+    await tester.pumpAndSettle();
+
+    expect(result, isNotNull);
+    expect(result?.location, isNull);
+    expect(result?.dayTimes[0].location, 'Gedung A');
+    expect(result?.dayTimes[1].location, 'Gedung C');
+  });
+
+  testWidgets(
+    'ScheduleOccurrenceFormDialog uses 24-hour OutlinedButton time controls',
+    (WidgetTester tester) async {
+      final event = CalendarEvent(
+        scheduleId: 's-1',
+        groupId: 'g-1',
+        groupName: 'Pemrograman Mobile',
+        title: 'Kuliah',
+        date: DateTime(2026, 12, 7),
+        startTime: '08:00',
+        endTime: '14:30',
+        location: 'Gedung A',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: ElevatedButton(
+                  onPressed: () =>
+                      ScheduleOccurrenceFormDialog.show(context, event: event),
+                  child: const Text('Ubah Pertemuan'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Ubah Pertemuan'));
+      await tester.pumpAndSettle();
+
+      expect(find.byIcon(Icons.schedule), findsNWidgets(2));
+      expect(find.text('08:00'), findsOneWidget);
+      expect(find.text('14:30'), findsOneWidget);
+      expect(find.text('Mulai'), findsNothing);
+      expect(find.text('Selesai'), findsNothing);
+    },
+  );
+
   testWidgets('ScheduleFormDialog preloads and changes privacy setting', (
     WidgetTester tester,
   ) async {
@@ -1007,6 +1120,44 @@ void main() {
     expect(schedule.createdBy, 'u-1');
     expect(schedule.dayTimes.single.startTime, '09:00');
     expect(schedule.dayTimes.single.endTime, '10:00');
+  });
+
+  test('GroupSchedule and ScheduleResolver resolve per-day locations', () {
+    final schedule = GroupSchedule.fromMap({
+      'id': 's-per-day-loc',
+      'group_id': 'g-1',
+      'title': 'Basis Data',
+      'day_of_week': 1,
+      'days_of_week': [1, 3],
+      'day_times': [
+        {
+          'day_of_week': 1,
+          'start_time': '08:00:00',
+          'end_time': '10:00:00',
+          'location': 'Gedung A',
+        },
+        {
+          'day_of_week': 3,
+          'start_time': '13:00:00',
+          'end_time': '15:00:00',
+          'location': 'Gedung B',
+        },
+      ],
+      'is_recurring': true,
+      'start_time': '08:00:00',
+      'end_time': '10:00:00',
+      'starts_on': '2026-12-07',
+    });
+
+    final resolved = ScheduleResolver.resolveForRange(
+      schedules: [schedule],
+      changes: const [],
+      rangeStart: DateTime(2026, 12, 7),
+      rangeEnd: DateTime(2026, 12, 9),
+    );
+
+    expect(resolved[DateTime(2026, 12, 7)]?.single.location, 'Gedung A');
+    expect(resolved[DateTime(2026, 12, 9)]?.single.location, 'Gedung B');
   });
 
   test('ScheduleResolver expands weekly schedules and applies exceptions', () {

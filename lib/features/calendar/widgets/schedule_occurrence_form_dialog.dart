@@ -99,6 +99,10 @@ class _ScheduleOccurrenceFormDialogState
     final selected = await showTimePicker(
       context: context,
       initialTime: start ? _start : _end,
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
+        child: child!,
+      ),
     );
     if (selected == null || !mounted) return;
     setState(() {
@@ -171,22 +175,25 @@ class _ScheduleOccurrenceFormDialogState
                 ),
                 onTap: _selectDate,
               ),
+              const SizedBox(height: 8),
               Row(
                 children: [
                   Expanded(
-                    child: ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Mulai'),
-                      subtitle: Text(_start.format(context)),
-                      onTap: () => _selectTime(start: true),
+                    child: OutlinedButton.icon(
+                      onPressed: () => _selectTime(start: true),
+                      icon: const Icon(Icons.schedule),
+                      label: Text(_formatTime(_start)),
                     ),
                   ),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 8),
+                    child: Text('-'),
+                  ),
                   Expanded(
-                    child: ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Selesai'),
-                      subtitle: Text(_end.format(context)),
-                      onTap: () => _selectTime(start: false),
+                    child: OutlinedButton.icon(
+                      onPressed: () => _selectTime(start: false),
+                      icon: const Icon(Icons.schedule),
+                      label: Text(_formatTime(_end)),
                     ),
                   ),
                 ],
